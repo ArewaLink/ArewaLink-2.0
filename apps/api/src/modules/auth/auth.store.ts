@@ -1,0 +1,5462 @@
+import {
+  UserAccount,
+  UserProfile,
+  DeviceSession,
+  UserRole,
+  AccountStatus,
+  DevicePlatform,
+  PrivacyVisibility,
+  UserPrivacySettings,
+  UserAccountSettings,
+  ThemePreference,
+  LanguagePreference,
+  AccountDeactivationRecord,
+  AccountDeletionRequestRecord,
+  RelationshipStatus,
+  ReportCategory,
+  ReportStatus,
+  UserRelationship,
+  ContactSummary,
+  DiscoverableUser,
+  UserBlockRecord,
+  UserReportRecord,
+  PresenceStatus,
+  Conversation,
+  ConversationMember,
+  ConversationSummaryItem,
+  ConversationType,
+  ConversationMemberRole,
+  Message,
+  MessageType,
+  MessageStatus,
+  SendMessageDTO,
+  PaginatedMessagesResult,
+  Attachment,
+  AttachmentStatus,
+  MediaCategory,
+  InitUploadDTO,
+  CompleteUploadDTO,
+  CreateGroupConversationDTO,
+  UpdateGroupConversationDTO,
+  AddGroupMembersDTO,
+  UpdateMemberRoleDTO,
+  TransferGroupOwnershipDTO,
+  LeaveGroupDTO,
+  GroupSettings,
+  MessageReaction,
+  EditMessageDTO,
+  DeleteMessageDTO,
+  ReactMessageDTO,
+  ForwardMessageDTO,
+  MessageRecipientStatus,
+  MessageDetailsResponse,
+  APPROVED_REACTIONS,
+  Notification,
+  NotificationType,
+  NotificationCategory,
+  NotificationPriority,
+  NotificationPreferences,
+  DeviceToken,
+  RegisterDeviceTokenDTO,
+  UpdateNotificationPreferencesDTO,
+  GetNotificationsQueryDTO,
+  PaginatedNotificationsResult,
+  CallSession,
+  CallParticipant,
+  CallType,
+  CallStatus,
+  CallEndReason,
+  CallHistoryItem,
+  CallHistoryQueryDTO,
+  Status,
+  StatusView,
+  StatusReaction,
+  StatusType,
+  StatusVisibility,
+  CreateStatusDTO,
+  StatusFeedResponse,
+  StatusFeedUserGroup,
+  StatusUserSummary,
+} from '../../../../../packages/shared-types/src/index.ts';
+import { CryptoService } from './crypto.service.ts';
+import { StorageService } from '../storage/storage.service.ts';
+
+export interface StoredAccountRecord extends UserAccount {
+  passwordHash: string;
+  passwordSalt: string;
+}
+
+export interface StoredSessionRecord extends DeviceSession {
+  refreshTokenHash: string;
+  isRevoked: boolean;
+}
+
+/**
+ * Thread-Safe Data Repository Store for Accounts, Profiles, Sessions, Contacts & Relationships
+ * Matches PostgreSQL 16 schema definitions
+ */
+export class AuthStore {
+  private static instance: AuthStore;
+
+  private accounts: Map<string, StoredAccountRecord> = new Map(); // key: accountId
+  private profiles: Map<string, UserProfile> = new Map(); // key: userId
+  private sessions: Map<string, StoredSessionRecord> = new Map(); // key: sessionId
+  private accountSettings: Map<string, UserAccountSettings> = new Map(); // key: userId
+  private deactivations: Map<string, AccountDeactivationRecord> = new Map(); // key: userId
+  private deletionRequests: Map<string, AccountDeletionRequestRecord> = new Map(); // key: userId
+
+  // Step 05 Repositories
+  private relationships: Map<string, UserRelationship> = new Map(); // key: relationshipId
+  private pairToRelationshipId: Map<string, string> = new Map(); // key: `${min(idA,idB)}:${max(idA,idB)}`
+  private blocks: Map<string, UserBlockRecord> = new Map(); // key: `${blockerId}:${blockedId}`
+  private reports: Map<string, UserReportRecord> = new Map(); // key: reportId
+
+  // Step 06 Repositories: Conversations & Messages
+  private conversations: Map<string, Conversation> = new Map(); // key: conversationId
+  private directKeyToConversationId: Map<string, string> = new Map(); // key: `direct:${min(idA,idB)}:${max(idA,idB)}`
+  private conversationMembers: Map<string, ConversationMember[]> = new Map(); // key: conversationId -> members
+  private messages: Map<string, Message> = new Map(); // key: messageId
+  private conversationMessages: Map<string, string[]> = new Map(); // key: conversationId -> array of messageId
+  private idempotencyMap: Map<string, string> = new Map(); // key: `${conversationId}:${clientMessageId}` -> messageId
+
+  // Step 08 Repositories: Attachments & Secure Upload Pipeline
+  private attachments: Map<string, Attachment> = new Map(); // key: attachmentId
+  private messageAttachments: Map<string, string[]> = new Map(); // key: messageId -> attachmentIds
+
+  // Step 10 Repositories: Message Reactions
+  private messageReactions: Map<string, MessageReaction[]> = new Map(); // key: messageId -> reactions
+
+  // Step 11 Repositories: Notifications, Preferences & Device Push Tokens
+  private notifications: Map<string, Notification> = new Map(); // key: notificationId
+  private userNotifications: Map<string, string[]> = new Map(); // key: userId -> array of notificationId (descending)
+  private notificationPreferences: Map<string, NotificationPreferences> = new Map(); // key: userId -> preferences
+  private deviceTokens: Map<string, DeviceToken> = new Map(); // key: tokenId
+  private userDeviceTokens: Map<string, Set<string>> = new Map(); // key: userId -> Set<tokenId>
+
+  // Step 12 Repositories: Voice & Video Calling Foundation
+  private callSessions: Map<string, CallSession> = new Map(); // key: callId -> CallSession
+  private callParticipants: Map<string, Map<string, CallParticipant>> = new Map(); // key: callId -> Map(userId -> CallParticipant)
+  private userCalls: Map<string, Set<string>> = new Map(); // key: userId -> Set<callId>
+
+  // Step 13 Repositories: Status / Stories & Ephemeral Content
+  private statuses: Map<string, Status> = new Map(); // key: statusId -> Status
+  private userStatuses: Map<string, Set<string>> = new Map(); // key: userId -> Set<statusId>
+  private statusViews: Map<string, StatusView> = new Map(); // key: viewId -> StatusView
+  private statusViewsByStatus: Map<string, Map<string, StatusView>> = new Map(); // key: statusId -> Map(viewerId -> StatusView)
+  private statusReactions: Map<string, StatusReaction> = new Map(); // key: reactionId -> StatusReaction
+  private statusReactionsByStatus: Map<string, Map<string, StatusReaction>> = new Map(); // key: statusId -> Map(userId -> StatusReaction)
+
+  private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
+  private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
+  private emailToId: Map<string, string> = new Map(); // lowercase email -> accountId
+
+  private constructor() {
+    this.seedInitialAccounts();
+  }
+
+  public static getInstance(): AuthStore {
+    if (!AuthStore.instance) {
+      AuthStore.instance = new AuthStore();
+    }
+    return AuthStore.instance;
+  }
+
+  /**
+   * Seeds demo verified accounts with strong credentials for instant testing
+   */
+  private seedInitialAccounts() {
+    const defaultPrivacy: UserPrivacySettings = {
+      phoneNumberVisibility: PrivacyVisibility.CONTACTS,
+      lastSeenVisibility: PrivacyVisibility.EVERYONE,
+      onlineStatusVisibility: PrivacyVisibility.EVERYONE,
+      profilePhotoVisibility: PrivacyVisibility.EVERYONE,
+      whoCanAddToGroups: PrivacyVisibility.EVERYONE,
+      whoCanCallMe: PrivacyVisibility.EVERYONE,
+      readReceiptsEnabled: true,
+    };
+
+    const defaultSettings: UserAccountSettings = {
+      themePreference: ThemePreference.DARK,
+      languagePreference: LanguagePreference.ENGLISH,
+      notificationsEnabled: true,
+      notificationSounds: true,
+      messagePreviews: true,
+      callNotifications: true,
+      autoDownloadMedia: true,
+    };
+
+    // 1. Standard User: Amina Yusuf
+    const aminaId = 'a1111111-1111-4111-8111-111111111111';
+    const aminaPhone = '+2348012345678';
+    const aminaHandle = 'amina_yusuf';
+    const aminaCreds = CryptoService.hashPassword('ArewaPass2026!');
+
+    this.createAccountWithProfile({
+      id: aminaId,
+      phoneNumber: aminaPhone,
+      email: 'amina.yusuf@arewalink.ng',
+      handle: aminaHandle,
+      passwordHash: aminaCreds.hash,
+      passwordSalt: aminaCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.USER,
+      isVerified: true,
+      createdAt: '2026-08-01T08:00:00.000Z',
+      updatedAt: '2026-08-01T08:00:00.000Z',
+      profile: {
+        id: 'p1111111-1111-4111-8111-111111111111',
+        userId: aminaId,
+        phoneNumber: aminaPhone,
+        email: 'amina.yusuf@arewalink.ng',
+        handle: aminaHandle,
+        fullName: 'Amina Yusuf',
+        avatarUrl: '',
+        bio: 'Software engineer & community lead based in Kano.',
+        statusMessage: 'Ina aiki a sabon aiki 💻',
+        role: UserRole.USER,
+        isVerified: true,
+        privacy: defaultPrivacy,
+        settings: defaultSettings,
+        createdAt: '2026-08-01T08:00:00.000Z',
+        updatedAt: '2026-08-01T08:00:00.000Z',
+      },
+    });
+
+    // 2. Admin User: Abubakar Sadiq
+    const adminId = 'a2222222-2222-4222-8222-222222222222';
+    const adminPhone = '+2348023456789';
+    const adminHandle = 'abubakar_sadiq';
+    const adminCreds = CryptoService.hashPassword('AdminSecure2026#');
+
+    this.createAccountWithProfile({
+      id: adminId,
+      phoneNumber: adminPhone,
+      email: 'admin.sadiq@arewalink.ng',
+      handle: adminHandle,
+      passwordHash: adminCreds.hash,
+      passwordSalt: adminCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.ADMIN,
+      isVerified: true,
+      createdAt: '2026-07-15T10:00:00.000Z',
+      updatedAt: '2026-07-15T10:00:00.000Z',
+      profile: {
+        id: 'p2222222-2222-4222-8222-222222222222',
+        userId: adminId,
+        phoneNumber: adminPhone,
+        email: 'admin.sadiq@arewalink.ng',
+        handle: adminHandle,
+        fullName: 'Abubakar Sadiq',
+        avatarUrl: '',
+        bio: 'Operations and Systems Administrator at ArewaLink.',
+        statusMessage: 'Overseeing operations & security',
+        role: UserRole.ADMIN,
+        isVerified: true,
+        privacy: defaultPrivacy,
+        settings: defaultSettings,
+        createdAt: '2026-07-15T10:00:00.000Z',
+        updatedAt: '2026-07-15T10:00:00.000Z',
+      },
+    });
+
+    // 3. Moderator: Fatima Bello
+    const modId = 'a3333333-3333-4333-8333-333333333333';
+    const modPhone = '+2348034567890';
+    const modHandle = 'fatima_bello';
+    const modCreds = CryptoService.hashPassword('ModSafe2026!');
+
+    this.createAccountWithProfile({
+      id: modId,
+      phoneNumber: modPhone,
+      email: 'fatima.bello@arewalink.ng',
+      handle: modHandle,
+      passwordHash: modCreds.hash,
+      passwordSalt: modCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.MODERATOR,
+      isVerified: true,
+      createdAt: '2026-08-10T12:00:00.000Z',
+      updatedAt: '2026-08-10T12:00:00.000Z',
+      profile: {
+        id: 'p3333333-3333-4333-8333-333333333333',
+        userId: modId,
+        phoneNumber: modPhone,
+        email: 'fatima.bello@arewalink.ng',
+        handle: modHandle,
+        fullName: 'Fatima Bello',
+        avatarUrl: '',
+        bio: 'Community guidelines & safety specialist.',
+        statusMessage: 'Promoting peaceful community discussions',
+        role: UserRole.MODERATOR,
+        isVerified: true,
+        privacy: defaultPrivacy,
+        settings: defaultSettings,
+        createdAt: '2026-08-10T12:00:00.000Z',
+        updatedAt: '2026-08-10T12:00:00.000Z',
+      },
+    });
+
+    // 4. Discoverable User: Dr. Sanusi Lamido
+    const sanusiId = 'a4444444-4444-4444-8444-444444444444';
+    const sanusiPhone = '+2348045678901';
+    const sanusiHandle = 'sanusi_lamido';
+    const sanusiCreds = CryptoService.hashPassword('SanusiSecure2026!');
+
+    this.createAccountWithProfile({
+      id: sanusiId,
+      phoneNumber: sanusiPhone,
+      email: 'sanusi.lamido@arewalink.ng',
+      handle: sanusiHandle,
+      passwordHash: sanusiCreds.hash,
+      passwordSalt: sanusiCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.USER,
+      isVerified: true,
+      createdAt: '2026-08-12T09:00:00.000Z',
+      updatedAt: '2026-08-12T09:00:00.000Z',
+      profile: {
+        id: 'p4444444-4444-4444-8444-444444444444',
+        userId: sanusiId,
+        phoneNumber: sanusiPhone,
+        email: 'sanusi.lamido@arewalink.ng',
+        handle: sanusiHandle,
+        fullName: 'Dr. Sanusi Lamido',
+        avatarUrl: '',
+        bio: 'Fintech researcher and macroeconomic advisor based in Kano.',
+        statusMessage: 'Exploring decentralized African economies',
+        role: UserRole.USER,
+        isVerified: true,
+        privacy: {
+          ...defaultPrivacy,
+          phoneNumberVisibility: PrivacyVisibility.CONTACTS,
+        },
+        settings: defaultSettings,
+        createdAt: '2026-08-12T09:00:00.000Z',
+        updatedAt: '2026-08-12T09:00:00.000Z',
+      },
+    });
+
+    // 5. Discoverable User: Zainab Al-Hassan
+    const zainabId = 'a5555555-5555-4555-8555-555555555555';
+    const zainabPhone = '+2348056789012';
+    const zainabHandle = 'zainab_alhassan';
+    const zainabCreds = CryptoService.hashPassword('ZainabPass2026!');
+
+    this.createAccountWithProfile({
+      id: zainabId,
+      phoneNumber: zainabPhone,
+      email: 'zainab.alhassan@arewalink.ng',
+      handle: zainabHandle,
+      passwordHash: zainabCreds.hash,
+      passwordSalt: zainabCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.USER,
+      isVerified: true,
+      createdAt: '2026-08-14T11:00:00.000Z',
+      updatedAt: '2026-08-14T11:00:00.000Z',
+      profile: {
+        id: 'p5555555-5555-4555-8555-555555555555',
+        userId: zainabId,
+        phoneNumber: zainabPhone,
+        email: 'zainab.alhassan@arewalink.ng',
+        handle: zainabHandle,
+        fullName: 'Zainab Al-Hassan',
+        avatarUrl: '',
+        bio: 'EdTech developer & digital inclusion advocate in Kaduna.',
+        statusMessage: 'Building accessible learning tools',
+        role: UserRole.USER,
+        isVerified: true,
+        privacy: defaultPrivacy,
+        settings: defaultSettings,
+        createdAt: '2026-08-14T11:00:00.000Z',
+        updatedAt: '2026-08-14T11:00:00.000Z',
+      },
+    });
+
+    // 6. Discoverable User: Ibrahim Musa
+    const ibrahimId = 'a6666666-6666-4666-8666-666666666666';
+    const ibrahimPhone = '+2348067890123';
+    const ibrahimHandle = 'ibrahim_musa';
+    const ibrahimCreds = CryptoService.hashPassword('IbrahimPass2026!');
+
+    this.createAccountWithProfile({
+      id: ibrahimId,
+      phoneNumber: ibrahimPhone,
+      email: 'ibrahim.musa@arewalink.ng',
+      handle: ibrahimHandle,
+      passwordHash: ibrahimCreds.hash,
+      passwordSalt: ibrahimCreds.salt,
+      status: AccountStatus.ACTIVE,
+      role: UserRole.USER,
+      isVerified: false,
+      createdAt: '2026-08-18T14:00:00.000Z',
+      updatedAt: '2026-08-18T14:00:00.000Z',
+      profile: {
+        id: 'p6666666-6666-4666-8666-666666666666',
+        userId: ibrahimId,
+        phoneNumber: ibrahimPhone,
+        email: 'ibrahim.musa@arewalink.ng',
+        handle: ibrahimHandle,
+        fullName: 'Ibrahim Musa',
+        avatarUrl: '',
+        bio: 'AgriTech software engineer from Sokoto.',
+        statusMessage: 'Innovating for Northern farmers 🌾',
+        role: UserRole.USER,
+        isVerified: false,
+        privacy: defaultPrivacy,
+        settings: defaultSettings,
+        createdAt: '2026-08-18T14:00:00.000Z',
+        updatedAt: '2026-08-18T14:00:00.000Z',
+      },
+    });
+
+    // Seed Initial Relationships for Amina Yusuf
+    // 1. Amina & Abubakar Sadiq -> ACCEPTED Contact
+    this.seedRelationshipDirect({
+      id: 'rel_amina_abubakar_001',
+      requesterId: aminaId,
+      addresseeId: adminId,
+      status: RelationshipStatus.ACCEPTED,
+      createdAt: '2026-08-05T10:00:00.000Z',
+      updatedAt: '2026-08-05T10:15:00.000Z',
+    });
+
+    // 2. Fatima Bello sent request to Amina -> PENDING_INCOMING for Amina
+    this.seedRelationshipDirect({
+      id: 'rel_fatima_amina_002',
+      requesterId: modId,
+      addresseeId: aminaId,
+      status: RelationshipStatus.PENDING_OUTGOING, // from Fatima's perspective, incoming for Amina
+      createdAt: '2026-08-15T09:30:00.000Z',
+      updatedAt: '2026-08-15T09:30:00.000Z',
+    });
+
+    // 3. Amina sent request to Zainab Al-Hassan -> PENDING_OUTGOING for Amina
+    this.seedRelationshipDirect({
+      id: 'rel_amina_zainab_003',
+      requesterId: aminaId,
+      addresseeId: zainabId,
+      status: RelationshipStatus.PENDING_OUTGOING,
+      createdAt: '2026-08-16T14:20:00.000Z',
+      updatedAt: '2026-08-16T14:20:00.000Z',
+    });
+
+    // Seed Step 11 Notifications & Device Tokens
+    this.seedInitialNotifications(aminaId, adminId, modId, zainabId);
+
+    // Seed Step 12 Calling Foundation
+    this.seedInitialCalls(aminaId, adminId, modId, zainabId);
+
+    // Seed Step 13 Status / Stories Foundation
+    this.seedInitialStatuses(aminaId, adminId, modId, zainabId);
+  }
+
+  public createAccountWithProfile(params: {
+    id: string;
+    phoneNumber: string;
+    email?: string;
+    handle: string;
+    passwordHash: string;
+    passwordSalt: string;
+    status: AccountStatus;
+    role: UserRole;
+    isVerified: boolean;
+    createdAt?: string;
+    updatedAt?: string;
+    profile: UserProfile;
+  }): { account: StoredAccountRecord; profile: UserProfile } {
+    const now = new Date().toISOString();
+    const normalizedPhone = CryptoService.normalizeNigerianPhone(params.phoneNumber);
+    const normalizedHandle = params.handle.toLowerCase();
+    const normalizedEmail = params.email ? params.email.toLowerCase() : undefined;
+
+    const account: StoredAccountRecord = {
+      id: params.id,
+      phoneNumber: normalizedPhone,
+      email: normalizedEmail,
+      handle: normalizedHandle,
+      passwordHash: params.passwordHash,
+      passwordSalt: params.passwordSalt,
+      status: params.status,
+      role: params.role,
+      isVerified: params.isVerified,
+      createdAt: params.createdAt || now,
+      updatedAt: params.updatedAt || now,
+    };
+
+    this.accounts.set(account.id, account);
+    this.profiles.set(account.id, params.profile);
+
+    const initialSettings: UserAccountSettings = params.profile.settings || {
+      themePreference: ThemePreference.DARK,
+      languagePreference: LanguagePreference.ENGLISH,
+      notificationsEnabled: true,
+      notificationSounds: true,
+      messagePreviews: true,
+      callNotifications: true,
+      autoDownloadMedia: true,
+    };
+    this.accountSettings.set(account.id, initialSettings);
+
+    if (!this.notificationPreferences.has(account.id)) {
+      this.notificationPreferences.set(account.id, {
+        userId: account.id,
+        messages: true,
+        groups: true,
+        calls: true,
+        mentions: true,
+        connections: true,
+        reactions: true,
+        security: true, // immutable true
+        sound: true,
+        vibration: true,
+        messagePreviews: true,
+        quietHoursEnabled: false,
+        quietHoursStart: '22:00',
+        quietHoursEnd: '07:00',
+        quietHoursTimezone: 'Africa/Lagos',
+        updatedAt: now,
+      });
+    }
+
+    this.phoneToId.set(normalizedPhone, account.id);
+    this.handleToId.set(normalizedHandle, account.id);
+    if (normalizedEmail) {
+      this.emailToId.set(normalizedEmail, account.id);
+    }
+
+    return { account, profile: params.profile };
+  }
+
+  public findAccountById(id: string): StoredAccountRecord | undefined {
+    return this.accounts.get(id);
+  }
+
+  public findAccountByIdentifier(identifier: string): StoredAccountRecord | undefined {
+    const cleanId = identifier.trim();
+
+    // Check by normalized phone
+    const normalizedPhone = CryptoService.normalizeNigerianPhone(cleanId);
+    const idByPhone = this.phoneToId.get(normalizedPhone);
+    if (idByPhone && this.accounts.has(idByPhone)) {
+      return this.accounts.get(idByPhone);
+    }
+
+    // Check by handle
+    const normalizedHandle = cleanId.toLowerCase().replace(/^@/, '');
+    const idByHandle = this.handleToId.get(normalizedHandle);
+    if (idByHandle && this.accounts.has(idByHandle)) {
+      return this.accounts.get(idByHandle);
+    }
+
+    // Check by email
+    const normalizedEmail = cleanId.toLowerCase();
+    const idByEmail = this.emailToId.get(normalizedEmail);
+    if (idByEmail && this.accounts.has(idByEmail)) {
+      return this.accounts.get(idByEmail);
+    }
+
+    return undefined;
+  }
+
+  public findProfileByUserId(userId: string): UserProfile | undefined {
+    const profile = this.profiles.get(userId);
+    if (!profile) return undefined;
+    const settings = this.accountSettings.get(userId);
+    return {
+      ...profile,
+      settings: settings || profile.settings,
+    };
+  }
+
+  public isPhoneRegistered(phoneNumber: string): boolean {
+    const normalizedPhone = CryptoService.normalizeNigerianPhone(phoneNumber);
+    return this.phoneToId.has(normalizedPhone);
+  }
+
+  public isHandleRegistered(handle: string): boolean {
+    const normalizedHandle = handle.toLowerCase().replace(/^@/, '');
+    return this.handleToId.has(normalizedHandle);
+  }
+
+  public isEmailRegistered(email: string): boolean {
+    return this.emailToId.has(email.toLowerCase());
+  }
+
+  public updateProfile(userId: string, partial: Partial<UserProfile>): UserProfile | null {
+    const existing = this.profiles.get(userId);
+    if (!existing) return null;
+
+    const updated: UserProfile = {
+      ...existing,
+      ...partial,
+      privacy: {
+        ...existing.privacy,
+        ...(partial.privacy || {}),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (partial.settings) {
+      this.updateAccountSettings(userId, partial.settings);
+    }
+
+    this.profiles.set(userId, updated);
+    return this.findProfileByUserId(userId)!;
+  }
+
+  public getPrivacySettings(userId: string): UserPrivacySettings | undefined {
+    const profile = this.profiles.get(userId);
+    return profile?.privacy;
+  }
+
+  public updatePrivacySettings(
+    userId: string,
+    partial: Partial<UserPrivacySettings>
+  ): UserPrivacySettings | null {
+    const profile = this.profiles.get(userId);
+    if (!profile) return null;
+
+    const updatedPrivacy: UserPrivacySettings = {
+      ...profile.privacy,
+      ...partial,
+    };
+
+    profile.privacy = updatedPrivacy;
+    profile.updatedAt = new Date().toISOString();
+    this.profiles.set(userId, profile);
+    return updatedPrivacy;
+  }
+
+  public getAccountSettings(userId: string): UserAccountSettings {
+    const existing = this.accountSettings.get(userId);
+    if (existing) return existing;
+
+    const defaultSettings: UserAccountSettings = {
+      themePreference: ThemePreference.DARK,
+      languagePreference: LanguagePreference.ENGLISH,
+      notificationsEnabled: true,
+      notificationSounds: true,
+      messagePreviews: true,
+      callNotifications: true,
+      autoDownloadMedia: true,
+    };
+    this.accountSettings.set(userId, defaultSettings);
+    return defaultSettings;
+  }
+
+  public updateAccountSettings(
+    userId: string,
+    partial: Partial<UserAccountSettings>
+  ): UserAccountSettings {
+    const current = this.getAccountSettings(userId);
+    const updated: UserAccountSettings = {
+      ...current,
+      ...partial,
+    };
+    this.accountSettings.set(userId, updated);
+
+    // Sync to profile if loaded
+    const profile = this.profiles.get(userId);
+    if (profile) {
+      profile.settings = updated;
+      profile.updatedAt = new Date().toISOString();
+      this.profiles.set(userId, profile);
+    }
+
+    return updated;
+  }
+
+  public changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): { success: boolean; error?: string } {
+    const account = this.accounts.get(userId);
+    if (!account) {
+      return { success: false, error: 'User account not found' };
+    }
+
+    const isMatch = CryptoService.verifyPassword(currentPassword, account.passwordHash, account.passwordSalt);
+    if (!isMatch) {
+      return { success: false, error: 'Current password provided is incorrect' };
+    }
+
+    const { hash, salt } = CryptoService.hashPassword(newPassword);
+    account.passwordHash = hash;
+    account.passwordSalt = salt;
+    account.updatedAt = new Date().toISOString();
+    this.accounts.set(userId, account);
+
+    return { success: true };
+  }
+
+  public deactivateAccount(
+    userId: string,
+    password: string,
+    reason?: string
+  ): { success: boolean; record?: AccountDeactivationRecord; error?: string } {
+    const account = this.accounts.get(userId);
+    if (!account) {
+      return { success: false, error: 'User account not found' };
+    }
+
+    const isMatch = CryptoService.verifyPassword(password, account.passwordHash, account.passwordSalt);
+    if (!isMatch) {
+      return { success: false, error: 'Password verification failed. Unable to deactivate account.' };
+    }
+
+    account.status = AccountStatus.DEACTIVATED;
+    account.updatedAt = new Date().toISOString();
+    this.accounts.set(userId, account);
+
+    // Revoke all active sessions
+    this.revokeAllUserSessions(userId);
+
+    const record: AccountDeactivationRecord = {
+      id: CryptoService.randomUUID(),
+      userId,
+      status: AccountStatus.DEACTIVATED,
+      reason: reason || 'User requested deactivation',
+      deactivatedAt: new Date().toISOString(),
+    };
+    this.deactivations.set(userId, record);
+
+    return { success: true, record };
+  }
+
+  public requestAccountDeletion(
+    userId: string,
+    password: string,
+    confirmationPhrase: string,
+    reason?: string
+  ): { success: boolean; record?: AccountDeletionRequestRecord; error?: string } {
+    const account = this.accounts.get(userId);
+    if (!account) {
+      return { success: false, error: 'User account not found' };
+    }
+
+    if (confirmationPhrase !== 'DELETE MY ACCOUNT') {
+      return {
+        success: false,
+        error: 'Confirmation phrase must be exactly "DELETE MY ACCOUNT"',
+      };
+    }
+
+    const isMatch = CryptoService.verifyPassword(password, account.passwordHash, account.passwordSalt);
+    if (!isMatch) {
+      return { success: false, error: 'Password verification failed. Unable to process deletion request.' };
+    }
+
+    account.status = AccountStatus.PENDING_DELETION;
+    account.updatedAt = new Date().toISOString();
+    this.accounts.set(userId, account);
+
+    // Revoke all sessions
+    this.revokeAllUserSessions(userId);
+
+    // 30-day grace period boundary
+    const scheduledDate = new Date();
+    scheduledDate.setDate(scheduledDate.getDate() + 30);
+
+    const record: AccountDeletionRequestRecord = {
+      id: CryptoService.randomUUID(),
+      userId,
+      status: AccountStatus.PENDING_DELETION,
+      reason: reason || 'User requested permanent account deletion',
+      requestedAt: new Date().toISOString(),
+      scheduledDeletionDate: scheduledDate.toISOString(),
+    };
+    this.deletionRequests.set(userId, record);
+
+    return { success: true, record };
+  }
+
+  public getDeactivationRecord(userId: string): AccountDeactivationRecord | undefined {
+    return this.deactivations.get(userId);
+  }
+
+  public getDeletionRequestRecord(userId: string): AccountDeletionRequestRecord | undefined {
+    return this.deletionRequests.get(userId);
+  }
+
+  public updateAccount(userId: string, partial: Partial<StoredAccountRecord>): StoredAccountRecord | null {
+    const existing = this.accounts.get(userId);
+    if (!existing) return null;
+
+    const updated: StoredAccountRecord = {
+      ...existing,
+      ...partial,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.accounts.set(userId, updated);
+    return updated;
+  }
+
+  public createSession(session: StoredSessionRecord): StoredSessionRecord {
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  public findSessionById(sessionId: string): StoredSessionRecord | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  public findActiveSessionByTokenHash(userId: string, tokenHash: string): StoredSessionRecord | undefined {
+    const now = new Date().toISOString();
+    for (const session of this.sessions.values()) {
+      if (
+        session.userId === userId &&
+        session.refreshTokenHash === tokenHash &&
+        !session.isRevoked &&
+        session.expiresAt > now
+      ) {
+        return session;
+      }
+    }
+    return undefined;
+  }
+
+  public getUserActiveSessions(userId: string): DeviceSession[] {
+    const now = new Date().toISOString();
+    const userSessions: DeviceSession[] = [];
+
+    for (const session of this.sessions.values()) {
+      if (session.userId === userId && !session.isRevoked && session.expiresAt > now) {
+        userSessions.push({
+          id: session.id,
+          userId: session.userId,
+          deviceId: session.deviceId,
+          deviceName: session.deviceName,
+          platform: session.platform,
+          ipAddress: session.ipAddress,
+          userAgent: session.userAgent,
+          isActive: true,
+          lastActiveAt: session.lastActiveAt,
+          createdAt: session.createdAt,
+          expiresAt: session.expiresAt,
+        });
+      }
+    }
+
+    return userSessions.sort((a, b) => new Date(b.lastActiveAt).getTime() - new Date(a.lastActiveAt).getTime());
+  }
+
+  public revokeSession(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    session.isRevoked = true;
+    session.isActive = false;
+    this.sessions.set(sessionId, session);
+    return true;
+  }
+
+  public revokeAllUserSessions(userId: string, exceptSessionId?: string): number {
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (session.userId === userId && session.id !== exceptSessionId && !session.isRevoked) {
+        session.isRevoked = true;
+        session.isActive = false;
+        this.sessions.set(session.id, session);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public updateSessionActivity(sessionId: string, ipAddress?: string): void {
+    const session = this.sessions.get(sessionId);
+    if (session && !session.isRevoked) {
+      session.lastActiveAt = new Date().toISOString();
+      if (ipAddress) session.ipAddress = ipAddress;
+      this.sessions.set(sessionId, session);
+    }
+  }
+
+  // ============================================================================
+  // STEP 05: CONTACTS, RELATIONSHIPS, BLOCKING & USER DISCOVERY
+  // ============================================================================
+
+  public getPairKey(userAId: string, userBId: string): string {
+    return [userAId, userBId].sort().join(':');
+  }
+
+  public seedRelationshipDirect(rel: UserRelationship): void {
+    this.relationships.set(rel.id, rel);
+    const pairKey = this.getPairKey(rel.requesterId, rel.addresseeId);
+    this.pairToRelationshipId.set(pairKey, rel.id);
+  }
+
+  public getRelationshipBetween(userAId: string, userBId: string): UserRelationship | undefined {
+    const pairKey = this.getPairKey(userAId, userBId);
+    const relId = this.pairToRelationshipId.get(pairKey);
+    return relId ? this.relationships.get(relId) : undefined;
+  }
+
+  public getRelationshipById(relationshipId: string): UserRelationship | undefined {
+    return this.relationships.get(relationshipId);
+  }
+
+  public getRelationshipStatusForUser(currentUserId: string, targetUserId: string): RelationshipStatus {
+    if (this.isBlockedBidirectional(currentUserId, targetUserId)) {
+      return RelationshipStatus.BLOCKED;
+    }
+
+    const rel = this.getRelationshipBetween(currentUserId, targetUserId);
+    if (!rel) return RelationshipStatus.NONE;
+
+    if (rel.status === RelationshipStatus.ACCEPTED) {
+      return RelationshipStatus.ACCEPTED;
+    }
+
+    if (rel.requesterId === currentUserId) {
+      return RelationshipStatus.PENDING_OUTGOING;
+    }
+
+    if (rel.addresseeId === currentUserId) {
+      return RelationshipStatus.PENDING_INCOMING;
+    }
+
+    return RelationshipStatus.NONE;
+  }
+
+  public createRelationshipRequest(
+    requesterId: string,
+    addresseeId: string
+  ): { success: boolean; relationship?: UserRelationship; error?: string } {
+    if (requesterId === addresseeId) {
+      return { success: false, error: 'Cannot send a connection request to yourself' };
+    }
+
+    const targetAccount = this.accounts.get(addresseeId);
+    if (!targetAccount || targetAccount.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Target user does not exist or is inactive' };
+    }
+
+    if (this.isBlockedBidirectional(requesterId, addresseeId)) {
+      return { success: false, error: 'Unable to connect with this user due to privacy/blocking restrictions' };
+    }
+
+    const existingRel = this.getRelationshipBetween(requesterId, addresseeId);
+    if (existingRel) {
+      if (existingRel.status === RelationshipStatus.ACCEPTED) {
+        return { success: false, error: 'User is already in your contacts' };
+      }
+      if (existingRel.requesterId === requesterId) {
+        return { success: false, error: 'Connection request is already pending' };
+      }
+      if (existingRel.addresseeId === requesterId) {
+        // Mutual connection attempt: auto-accept the existing incoming request!
+        existingRel.status = RelationshipStatus.ACCEPTED;
+        existingRel.updatedAt = new Date().toISOString();
+        this.relationships.set(existingRel.id, existingRel);
+        return { success: true, relationship: existingRel };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const newRel: UserRelationship = {
+      id: `rel_${CryptoService.randomUUID().slice(0, 8)}`,
+      requesterId,
+      addresseeId,
+      status: RelationshipStatus.PENDING_OUTGOING,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.relationships.set(newRel.id, newRel);
+    this.pairToRelationshipId.set(this.getPairKey(requesterId, addresseeId), newRel.id);
+
+    return { success: true, relationship: newRel };
+  }
+
+  public acceptRelationship(
+    relationshipId: string,
+    addresseeId: string
+  ): { success: boolean; relationship?: UserRelationship; error?: string } {
+    const rel = this.relationships.get(relationshipId);
+    if (!rel) {
+      return { success: false, error: 'Connection request not found' };
+    }
+
+    if (rel.addresseeId !== addresseeId) {
+      return { success: false, error: 'Unauthorized: Only the recipient can accept this connection request' };
+    }
+
+    if (rel.status === RelationshipStatus.ACCEPTED) {
+      return { success: true, relationship: rel };
+    }
+
+    if (this.isBlockedBidirectional(rel.requesterId, rel.addresseeId)) {
+      return { success: false, error: 'Cannot accept request because one of the users is blocked' };
+    }
+
+    rel.status = RelationshipStatus.ACCEPTED;
+    rel.updatedAt = new Date().toISOString();
+    this.relationships.set(rel.id, rel);
+
+    return { success: true, relationship: rel };
+  }
+
+  public declineRelationship(
+    relationshipId: string,
+    addresseeId: string
+  ): { success: boolean; error?: string } {
+    const rel = this.relationships.get(relationshipId);
+    if (!rel) {
+      return { success: false, error: 'Connection request not found' };
+    }
+
+    if (rel.addresseeId !== addresseeId) {
+      return { success: false, error: 'Unauthorized: Only the recipient can decline this request' };
+    }
+
+    this.relationships.delete(rel.id);
+    this.pairToRelationshipId.delete(this.getPairKey(rel.requesterId, rel.addresseeId));
+
+    return { success: true };
+  }
+
+  public cancelRelationship(
+    relationshipId: string,
+    requesterId: string
+  ): { success: boolean; error?: string } {
+    const rel = this.relationships.get(relationshipId);
+    if (!rel) {
+      return { success: false, error: 'Connection request not found' };
+    }
+
+    if (rel.requesterId !== requesterId) {
+      return { success: false, error: 'Unauthorized: Only the sender can cancel this request' };
+    }
+
+    this.relationships.delete(rel.id);
+    this.pairToRelationshipId.delete(this.getPairKey(rel.requesterId, rel.addresseeId));
+
+    return { success: true };
+  }
+
+  public removeRelationship(
+    userId: string,
+    targetUserId: string
+  ): { success: boolean; error?: string } {
+    const rel = this.getRelationshipBetween(userId, targetUserId);
+    if (!rel) {
+      return { success: false, error: 'Contact relationship not found' };
+    }
+
+    this.relationships.delete(rel.id);
+    this.pairToRelationshipId.delete(this.getPairKey(userId, targetUserId));
+
+    return { success: true };
+  }
+
+  public getUserContacts(userId: string): ContactSummary[] {
+    const contacts: ContactSummary[] = [];
+
+    for (const rel of this.relationships.values()) {
+      if (
+        (rel.requesterId === userId || rel.addresseeId === userId) &&
+        rel.status === RelationshipStatus.ACCEPTED
+      ) {
+        const otherUserId = rel.requesterId === userId ? rel.addresseeId : rel.requesterId;
+        if (this.isBlockedBidirectional(userId, otherUserId)) continue;
+
+        const otherProfile = this.profiles.get(otherUserId);
+        const otherAccount = this.accounts.get(otherUserId);
+        if (!otherProfile || !otherAccount || otherAccount.status !== AccountStatus.ACTIVE) continue;
+
+        const showPhone = otherProfile.privacy.phoneNumberVisibility !== PrivacyVisibility.NOBODY;
+
+        contacts.push({
+          id: rel.id,
+          userId: otherUserId,
+          handle: otherProfile.handle,
+          fullName: otherProfile.fullName,
+          avatarUrl: otherProfile.avatarUrl,
+          bio: otherProfile.bio,
+          statusMessage: otherProfile.statusMessage,
+          role: otherProfile.role,
+          isVerified: otherProfile.isVerified,
+          relationshipStatus: RelationshipStatus.ACCEPTED,
+          phoneNumber: showPhone ? otherProfile.phoneNumber : undefined,
+          presence: {
+            status: PresenceStatus.ONLINE,
+            lastSeenAt: otherAccount.lastLoginAt || otherProfile.updatedAt,
+          },
+          createdAt: rel.createdAt,
+          updatedAt: rel.updatedAt,
+        });
+      }
+    }
+
+    return contacts.sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }
+
+  public getUserPendingRequests(userId: string): {
+    incoming: ContactSummary[];
+    outgoing: ContactSummary[];
+  } {
+    const incoming: ContactSummary[] = [];
+    const outgoing: ContactSummary[] = [];
+
+    for (const rel of this.relationships.values()) {
+      if (rel.status === RelationshipStatus.ACCEPTED) continue;
+
+      if (rel.addresseeId === userId) {
+        // Incoming request for this user
+        const senderProfile = this.profiles.get(rel.requesterId);
+        const senderAccount = this.accounts.get(rel.requesterId);
+        if (senderProfile && senderAccount && senderAccount.status === AccountStatus.ACTIVE) {
+          incoming.push({
+            id: rel.id,
+            userId: rel.requesterId,
+            handle: senderProfile.handle,
+            fullName: senderProfile.fullName,
+            avatarUrl: senderProfile.avatarUrl,
+            bio: senderProfile.bio,
+            statusMessage: senderProfile.statusMessage,
+            role: senderProfile.role,
+            isVerified: senderProfile.isVerified,
+            relationshipStatus: RelationshipStatus.PENDING_INCOMING,
+            createdAt: rel.createdAt,
+            updatedAt: rel.updatedAt,
+          });
+        }
+      } else if (rel.requesterId === userId) {
+        // Outgoing request sent by this user
+        const targetProfile = this.profiles.get(rel.addresseeId);
+        const targetAccount = this.accounts.get(rel.addresseeId);
+        if (targetProfile && targetAccount && targetAccount.status === AccountStatus.ACTIVE) {
+          outgoing.push({
+            id: rel.id,
+            userId: rel.addresseeId,
+            handle: targetProfile.handle,
+            fullName: targetProfile.fullName,
+            avatarUrl: targetProfile.avatarUrl,
+            bio: targetProfile.bio,
+            statusMessage: targetProfile.statusMessage,
+            role: targetProfile.role,
+            isVerified: targetProfile.isVerified,
+            relationshipStatus: RelationshipStatus.PENDING_OUTGOING,
+            createdAt: rel.createdAt,
+            updatedAt: rel.updatedAt,
+          });
+        }
+      }
+    }
+
+    return {
+      incoming: incoming.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      outgoing: outgoing.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    };
+  }
+
+  // ============================================================================
+  // BLOCKING & SHIELDING
+  // ============================================================================
+
+  public blockUser(
+    blockerId: string,
+    blockedId: string,
+    reason?: string
+  ): { success: boolean; blockRecord?: UserBlockRecord; error?: string } {
+    if (blockerId === blockedId) {
+      return { success: false, error: 'You cannot block yourself' };
+    }
+
+    const targetAccount = this.accounts.get(blockedId);
+    if (!targetAccount) {
+      return { success: false, error: 'User to block does not exist' };
+    }
+
+    // Terminate any existing relationship immediately
+    const existingRel = this.getRelationshipBetween(blockerId, blockedId);
+    if (existingRel) {
+      this.relationships.delete(existingRel.id);
+      this.pairToRelationshipId.delete(this.getPairKey(blockerId, blockedId));
+    }
+
+    const key = `${blockerId}:${blockedId}`;
+    const blockRecord: UserBlockRecord = {
+      id: `blk_${CryptoService.randomUUID().slice(0, 8)}`,
+      blockerId,
+      blockedId,
+      reason,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.blocks.set(key, blockRecord);
+    return { success: true, blockRecord };
+  }
+
+  public unblockUser(
+    blockerId: string,
+    blockedId: string
+  ): { success: boolean; error?: string } {
+    const key = `${blockerId}:${blockedId}`;
+    if (!this.blocks.has(key)) {
+      return { success: false, error: 'User is not currently blocked' };
+    }
+
+    this.blocks.delete(key);
+    return { success: true };
+  }
+
+  public isUserBlockedBy(blockerId: string, targetUserId: string): boolean {
+    return this.blocks.has(`${blockerId}:${targetUserId}`);
+  }
+
+  public isBlockedBidirectional(userAId: string, userBId: string): boolean {
+    return this.isUserBlockedBy(userAId, userBId) || this.isUserBlockedBy(userBId, userAId);
+  }
+
+  public isBlocked(userAId: string, userBId: string): boolean {
+    return this.isBlockedBidirectional(userAId, userBId);
+  }
+
+  public getBlockedUsers(userId: string): UserBlockRecord[] {
+    const list: UserBlockRecord[] = [];
+    for (const [key, block] of this.blocks.entries()) {
+      if (block.blockerId === userId) {
+        const blockedProfile = this.profiles.get(block.blockedId);
+        list.push({
+          ...block,
+          blockedUser: blockedProfile
+            ? {
+                userId: blockedProfile.userId,
+                handle: blockedProfile.handle,
+                fullName: blockedProfile.fullName,
+                avatarUrl: blockedProfile.avatarUrl,
+              }
+            : undefined,
+        });
+      }
+    }
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  // ============================================================================
+  // REPORTING FOUNDATION
+  // ============================================================================
+
+  public submitReport(
+    reporterId: string,
+    reportedUserId: string,
+    category: ReportCategory,
+    explanation?: string
+  ): { success: boolean; report?: UserReportRecord; error?: string } {
+    if (reporterId === reportedUserId) {
+      return { success: false, error: 'You cannot report yourself' };
+    }
+
+    const targetAccount = this.accounts.get(reportedUserId);
+    if (!targetAccount) {
+      return { success: false, error: 'Reported user does not exist' };
+    }
+
+    const report: UserReportRecord = {
+      id: `rep_${CryptoService.randomUUID().slice(0, 8)}`,
+      reporterId,
+      reportedUserId,
+      category,
+      explanation: explanation?.trim(),
+      status: ReportStatus.PENDING,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.reports.set(report.id, report);
+    return { success: true, report };
+  }
+
+  public getReports(): UserReportRecord[] {
+    return Array.from(this.reports.values());
+  }
+
+  // ============================================================================
+  // USER DISCOVERY & SEARCH (PRIVACY-AWARE)
+  // ============================================================================
+
+  public searchDiscoverableUsers(
+    currentUserId: string,
+    query: string,
+    limit: number = 20,
+    page: number = 1
+  ): { users: DiscoverableUser[]; total: number; page: number; limit: number } {
+    const cleanQuery = query.trim().toLowerCase().replace(/^@/, '');
+    if (!cleanQuery) {
+      return { users: [], total: 0, page, limit };
+    }
+
+    const callerProfile = this.profiles.get(currentUserId);
+    const callerAllowsLastSeen = callerProfile?.privacy.lastSeenVisibility !== PrivacyVisibility.NOBODY;
+
+    const matchedUsers: DiscoverableUser[] = [];
+
+    for (const [userId, profile] of this.profiles.entries()) {
+      if (userId === currentUserId) continue; // Skip self
+
+      const account = this.accounts.get(userId);
+      if (!account || account.status !== AccountStatus.ACTIVE) continue;
+
+      // Shield if blocked in either direction
+      if (this.isBlockedBidirectional(currentUserId, userId)) continue;
+
+      const handleMatch = profile.handle.toLowerCase().includes(cleanQuery);
+      const nameMatch = profile.fullName.toLowerCase().includes(cleanQuery);
+      
+      const normalizedPhoneQuery = CryptoService.normalizeNigerianPhone(cleanQuery);
+      const phoneMatch =
+        profile.privacy.phoneNumberVisibility !== PrivacyVisibility.NOBODY &&
+        (profile.phoneNumber.includes(cleanQuery) ||
+          (normalizedPhoneQuery.length > 5 && profile.phoneNumber === normalizedPhoneQuery));
+
+      if (handleMatch || nameMatch || phoneMatch) {
+        const relStatus = this.getRelationshipStatusForUser(currentUserId, userId);
+
+        // Calculate phone visibility
+        let visiblePhone: string | undefined = undefined;
+        if (profile.privacy.phoneNumberVisibility === PrivacyVisibility.EVERYONE) {
+          visiblePhone = profile.phoneNumber;
+        } else if (
+          profile.privacy.phoneNumberVisibility === PrivacyVisibility.CONTACTS &&
+          relStatus === RelationshipStatus.ACCEPTED
+        ) {
+          visiblePhone = profile.phoneNumber;
+        }
+
+        // Calculate last seen visibility (with mutual reciprocity)
+        let visibleLastSeen: string | undefined = undefined;
+        if (callerAllowsLastSeen) {
+          if (profile.privacy.lastSeenVisibility === PrivacyVisibility.EVERYONE) {
+            visibleLastSeen = account.lastLoginAt || profile.updatedAt;
+          } else if (
+            profile.privacy.lastSeenVisibility === PrivacyVisibility.CONTACTS &&
+            relStatus === RelationshipStatus.ACCEPTED
+          ) {
+            visibleLastSeen = account.lastLoginAt || profile.updatedAt;
+          }
+        }
+
+        matchedUsers.push({
+          userId: profile.userId,
+          handle: profile.handle,
+          fullName: profile.fullName,
+          avatarUrl: profile.avatarUrl,
+          bio: profile.bio,
+          statusMessage: profile.statusMessage,
+          role: profile.role,
+          isVerified: profile.isVerified,
+          relationshipStatus: relStatus,
+          phoneNumber: visiblePhone,
+          lastSeenAt: visibleLastSeen,
+        });
+      }
+    }
+
+    const total = matchedUsers.length;
+    const startIndex = (page - 1) * limit;
+    const paginated = matchedUsers.slice(startIndex, startIndex + limit);
+
+    return {
+      users: paginated,
+      total,
+      page,
+      limit,
+    };
+  }
+
+  // ============================================================================
+  // STEP 06: CONVERSATION ARCHITECTURE & ONE-TO-ONE CHAT
+  // ============================================================================
+
+  /**
+   * Generates deterministic direct conversation key between two users
+   */
+  private generateDirectKey(userIdA: string, userIdB: string): string {
+    const sorted = [userIdA, userIdB].sort();
+    return `direct:${sorted[0]}:${sorted[1]}`;
+  }
+
+  /**
+   * Gets or atomically creates a 1-to-1 direct conversation between caller and target.
+   * Guarantees that User A ↔ User B resolves to exactly one conversation without duplicate creation.
+   */
+  public getOrCreateDirectConversation(
+    callerId: string,
+    targetUserId: string
+  ): { success: boolean; conversation?: Conversation; error?: string; statusCode?: number; isNew?: boolean } {
+    // 1. Prevent self-conversation
+    if (callerId === targetUserId) {
+      return { success: false, error: 'Self-conversations are not permitted', statusCode: 400 };
+    }
+
+    // 2. Validate caller account
+    const callerAccount = this.accounts.get(callerId);
+    if (!callerAccount || callerAccount.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Caller account is inactive or unauthorized', statusCode: 401 };
+    }
+
+    // 3. Validate target account
+    const targetAccount = this.accounts.get(targetUserId);
+    const targetProfile = this.profiles.get(targetUserId);
+    if (!targetAccount || !targetProfile) {
+      return { success: false, error: 'Target user does not exist', statusCode: 404 };
+    }
+
+    if (targetAccount.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Target user account is deactivated or unavailable', statusCode: 403 };
+    }
+
+    // 4. Enforce bidirectional blocking rules
+    if (this.isBlockedBidirectional(callerId, targetUserId)) {
+      return {
+        success: false,
+        error: 'Cannot initiate conversation due to user blocking or privacy restrictions',
+        statusCode: 403,
+      };
+    }
+
+    // 5. Check if direct conversation already exists
+    const directKey = this.generateDirectKey(callerId, targetUserId);
+    const existingId = this.directKeyToConversationId.get(directKey);
+
+    if (existingId) {
+      const existingConv = this.conversations.get(existingId);
+      if (existingConv) {
+        // Return existing conversation with other participant populated for caller
+        const members = this.conversationMembers.get(existingId) || [];
+        const enriched: Conversation = {
+          ...existingConv,
+          members,
+          otherParticipant: targetProfile,
+        };
+        return { success: true, conversation: enriched, isNew: false, statusCode: 200 };
+      }
+    }
+
+    // 6. Create new atomic direct conversation
+    const now = new Date().toISOString();
+    const conversationId = CryptoService.generateUUID();
+
+    const callerMember: ConversationMember = {
+      id: CryptoService.generateUUID(),
+      conversationId,
+      userId: callerId,
+      user: this.profiles.get(callerId),
+      role: ConversationMemberRole.OWNER,
+      joinedAt: now,
+      status: 'active',
+      isMuted: false,
+    };
+
+    const targetMember: ConversationMember = {
+      id: CryptoService.generateUUID(),
+      conversationId,
+      userId: targetUserId,
+      user: targetProfile,
+      role: ConversationMemberRole.MEMBER,
+      joinedAt: now,
+      status: 'active',
+      isMuted: false,
+    };
+
+    const newConversation: Conversation = {
+      id: conversationId,
+      type: ConversationType.DIRECT,
+      createdBy: callerId,
+      directKey,
+      members: [callerMember, targetMember],
+      otherParticipant: targetProfile,
+      unreadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.conversations.set(conversationId, newConversation);
+    this.directKeyToConversationId.set(directKey, conversationId);
+    this.conversationMembers.set(conversationId, [callerMember, targetMember]);
+    this.conversationMessages.set(conversationId, []);
+
+    return {
+      success: true,
+      conversation: newConversation,
+      isNew: true,
+      statusCode: 201,
+    };
+  }
+
+  /**
+   * Retrieves conversation by ID verifying that caller is an authorized member
+   */
+  public getConversationById(
+    conversationId: string,
+    callerId: string
+  ): { success: boolean; conversation?: Conversation; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+
+    if (!callerMember) {
+      return { success: false, error: 'Access denied: You are not an active member of this conversation', statusCode: 403 };
+    }
+
+    if (conversation.status === 'disbanded') {
+      return { success: false, error: 'Conversation has been disbanded', statusCode: 404 };
+    }
+
+    const activeMembers = members
+      .filter((m) => !m.status || m.status === 'active')
+      .map((m) => ({
+        ...m,
+        user: this.profiles.get(m.userId),
+      }));
+
+    // For direct conversations, resolve other participant
+    let otherParticipant: UserProfile | undefined = undefined;
+    if (conversation.type === ConversationType.DIRECT) {
+      const otherMember = members.find((m) => m.userId !== callerId);
+      if (otherMember) {
+        // Check if blocked
+        if (this.isBlockedBidirectional(callerId, otherMember.userId)) {
+          return {
+            success: false,
+            error: 'Conversation unavailable due to privacy or block restrictions',
+            statusCode: 403,
+          };
+        }
+        otherParticipant = this.profiles.get(otherMember.userId);
+      }
+    }
+
+    // Populate last message if any
+    let lastMessage: Message | undefined = undefined;
+    if (conversation.lastMessage) {
+      lastMessage = conversation.lastMessage;
+    }
+
+    return {
+      success: true,
+      conversation: {
+        ...conversation,
+        members: activeMembers,
+        memberCount: activeMembers.length,
+        otherParticipant,
+        lastMessage,
+      },
+      statusCode: 200,
+    };
+  }
+
+  public getActiveConversationMembers(conversationId: string): ConversationMember[] {
+    const members = this.conversationMembers.get(conversationId) || [];
+    return members.filter((m) => !m.status || m.status === 'active');
+  }
+
+  /**
+   * Retrieves all conversations for the authenticated user, formatted as summary list
+   */
+  public getUserConversations(callerId: string): ConversationSummaryItem[] {
+    const results: ConversationSummaryItem[] = [];
+
+    for (const [convId, conv] of this.conversations.entries()) {
+      const members = this.conversationMembers.get(convId) || [];
+      const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+      if (!callerMember) continue;
+      if (conv.status === 'disbanded') continue;
+
+      let title = conv.title || (conv.type === ConversationType.GROUP ? 'Group Chat' : 'Conversation');
+      let avatarUrl = conv.avatarUrl;
+      let otherParticipant: UserProfile | undefined = undefined;
+      const activeMembers = members.filter((m) => !m.status || m.status === 'active');
+      const memberCount = conv.type === ConversationType.GROUP ? activeMembers.length : undefined;
+
+      if (conv.type === ConversationType.DIRECT) {
+        const otherMember = members.find((m) => m.userId !== callerId);
+        if (otherMember) {
+          // If blocked in either direction, omit from active discovery list
+          if (this.isBlockedBidirectional(callerId, otherMember.userId)) {
+            continue;
+          }
+          otherParticipant = this.profiles.get(otherMember.userId);
+          if (otherParticipant) {
+            title = otherParticipant.fullName;
+            avatarUrl = otherParticipant.avatarUrl;
+          }
+        }
+      }
+
+      // Format last message preview
+      let lastMsgSummary: ConversationSummaryItem['lastMessage'] = undefined;
+      if (conv.lastMessage) {
+        const senderProfile = this.profiles.get(conv.lastMessage.senderId);
+        lastMsgSummary = {
+          id: conv.lastMessage.id,
+          content: conv.lastMessage.content,
+          senderId: conv.lastMessage.senderId,
+          senderHandle: senderProfile?.handle,
+          createdAt: conv.lastMessage.createdAt,
+          type: conv.lastMessage.type,
+          status: conv.lastMessage.status,
+        };
+      }
+
+      // Calculate unread count for caller
+      const messageIds = this.conversationMessages.get(convId) || [];
+      let unread = 0;
+      let lastReadIndex = -1;
+      if (callerMember.lastReadMessageId) {
+        lastReadIndex = messageIds.indexOf(callerMember.lastReadMessageId);
+      }
+
+      for (let i = 0; i < messageIds.length; i++) {
+        if (i <= lastReadIndex) continue;
+        const msg = this.messages.get(messageIds[i]);
+        if (msg && msg.senderId !== callerId) {
+          unread++;
+        }
+      }
+
+      results.push({
+        id: conv.id,
+        type: conv.type,
+        title,
+        description: conv.description,
+        avatarUrl,
+        memberCount,
+        ownerId: conv.ownerId,
+        otherParticipant,
+        lastMessage: lastMsgSummary,
+        unreadCount: unread,
+        isMuted: callerMember.isMuted,
+        updatedAt: conv.updatedAt,
+        createdAt: conv.createdAt,
+      });
+    }
+
+    // Sort by latest activity descending
+    return results.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  /**
+   * Sends a text message to an authorized conversation
+   * Server determines sender identity, enforces membership, checks blocking & idempotency
+   */
+  public sendMessage(
+    conversationId: string,
+    senderId: string,
+    dto: SendMessageDTO
+  ): { success: boolean; message?: Message; error?: string; statusCode?: number; deduplicated?: boolean } {
+    // 1. Validate content and attachments
+    const cleanContent = (dto.content || '').trim();
+    const hasAttachments = !!(dto.attachmentIds && dto.attachmentIds.length > 0);
+
+    if (!cleanContent && !hasAttachments) {
+      return { success: false, error: 'Message content or at least one attachment is required', statusCode: 400 };
+    }
+
+    if (cleanContent.length > 4000) {
+      return { success: false, error: 'Message exceeds maximum allowed length of 4000 characters', statusCode: 400 };
+    }
+
+    // 2. Validate conversation existence
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    // 3. Verify sender membership & group permissions
+    const members = this.conversationMembers.get(conversationId) || [];
+    const senderMember = members.find((m) => m.userId === senderId && (!m.status || m.status === 'active'));
+    if (!senderMember) {
+      return { success: false, error: 'Forbidden: Sender is not an active member of this conversation', statusCode: 403 };
+    }
+
+    if (conversation.status === 'disbanded') {
+      return { success: false, error: 'Cannot send message to a disbanded group', statusCode: 400 };
+    }
+
+    if (conversation.type === ConversationType.GROUP) {
+      if (conversation.settings?.onlyAdminsCanPost) {
+        const isOwnerOrAdmin = senderMember.role === ConversationMemberRole.OWNER || senderMember.role === ConversationMemberRole.ADMIN;
+        if (!isOwnerOrAdmin) {
+          return { success: false, error: 'Only administrators are permitted to send messages in this group', statusCode: 403 };
+        }
+      }
+    }
+
+    // 4. Verify sender account is active
+    const senderAccount = this.accounts.get(senderId);
+    const senderProfile = this.profiles.get(senderId);
+    if (!senderAccount || senderAccount.status !== AccountStatus.ACTIVE || !senderProfile) {
+      return { success: false, error: 'Sender account is inactive or not found', statusCode: 401 };
+    }
+
+    // 5. Verify direct conversation participants are not blocked
+    if (conversation.type === ConversationType.DIRECT) {
+      const recipientMember = members.find((m) => m.userId !== senderId);
+      if (recipientMember && this.isBlockedBidirectional(senderId, recipientMember.userId)) {
+        return {
+          success: false,
+          error: 'Cannot send message to a blocked contact',
+          statusCode: 403,
+        };
+      }
+    }
+
+    // 6. Validate and collect attachments if provided
+    const attachmentsToLink: Attachment[] = [];
+    if (hasAttachments) {
+      for (const attId of dto.attachmentIds!) {
+        const att = this.attachments.get(attId);
+        if (!att || att.deletedAt) {
+          return { success: false, error: `Attachment ${attId} not found`, statusCode: 404 };
+        }
+        if (att.ownerId !== senderId) {
+          return { success: false, error: 'Forbidden: You do not own this attachment', statusCode: 403 };
+        }
+        if (att.uploadStatus !== AttachmentStatus.READY) {
+          return { success: false, error: `Attachment ${attId} is not ready (status: ${att.uploadStatus})`, statusCode: 400 };
+        }
+        if (att.messageId) {
+          return { success: false, error: `Attachment ${attId} is already linked to another message`, statusCode: 400 };
+        }
+        attachmentsToLink.push(att);
+      }
+    }
+
+    // 7. Idempotency protection against duplicate submissions
+    if (dto.clientMessageId) {
+      const idempotencyKey = `${conversationId}:${dto.clientMessageId}`;
+      const existingMsgId = this.idempotencyMap.get(idempotencyKey);
+      if (existingMsgId) {
+        const existingMsg = this.messages.get(existingMsgId);
+        if (existingMsg) {
+          return {
+            success: true,
+            message: existingMsg,
+            deduplicated: true,
+            statusCode: 200,
+          };
+        }
+      }
+    }
+
+    // 8. Determine message type
+    let finalType = dto.type || MessageType.TEXT;
+    if ((!dto.type || dto.type === MessageType.TEXT) && attachmentsToLink.length > 0) {
+      const firstCat = attachmentsToLink[0].mediaCategory;
+      if (firstCat === MediaCategory.IMAGE) finalType = MessageType.IMAGE;
+      else if (firstCat === MediaCategory.VIDEO) finalType = MessageType.VIDEO;
+      else if (firstCat === MediaCategory.AUDIO) finalType = MessageType.AUDIO;
+      else if (firstCat === MediaCategory.DOCUMENT) finalType = MessageType.DOCUMENT;
+      else finalType = MessageType.FILE;
+    }
+
+    // 9. Validate reply reference if provided
+    let replyToPreview: Message | undefined = undefined;
+    if (dto.replyToId) {
+      const targetReply = this.messages.get(dto.replyToId);
+      if (!targetReply || targetReply.conversationId !== conversationId) {
+        return { success: false, error: 'Referenced reply message not found in this conversation', statusCode: 400 };
+      }
+      replyToPreview = targetReply.isDeleted
+        ? { ...targetReply, content: 'This message was deleted' }
+        : targetReply;
+    }
+
+    // 10. Construct and persist new message
+    const now = new Date().toISOString();
+    const messageId = CryptoService.generateUUID();
+
+    // Link attachments
+    for (const att of attachmentsToLink) {
+      att.messageId = messageId;
+      att.conversationId = conversationId;
+      att.updatedAt = now;
+    }
+
+    const messageAttachmentDTOs = attachmentsToLink.map((att) => ({
+      id: att.id,
+      url: att.secureUrl,
+      fileName: att.originalFileName,
+      fileSize: att.fileSizeBytes,
+      mimeType: att.mimeType,
+      thumbnailUrl: att.thumbnailUrl || undefined,
+      duration: att.durationSeconds || undefined,
+      width: att.width || undefined,
+      height: att.height || undefined,
+      mediaCategory: att.mediaCategory,
+    }));
+
+    const newMessage: Message = {
+      id: messageId,
+      conversationId,
+      senderId,
+      sender: senderProfile,
+      content: cleanContent,
+      type: finalType,
+      status: MessageStatus.SENT,
+      clientMessageId: dto.clientMessageId,
+      replyToId: dto.replyToId,
+      replyTo: replyToPreview,
+      attachments: messageAttachmentDTOs.length > 0 ? messageAttachmentDTOs : undefined,
+      reactions: [],
+      isEdited: false,
+      isDeleted: false,
+      deletedFor: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.messages.set(messageId, newMessage);
+    if (attachmentsToLink.length > 0) {
+      this.messageAttachments.set(messageId, attachmentsToLink.map((a) => a.id));
+    }
+
+    const messageList = this.conversationMessages.get(conversationId) || [];
+    messageList.push(messageId);
+    this.conversationMessages.set(conversationId, messageList);
+
+    if (dto.clientMessageId) {
+      this.idempotencyMap.set(`${conversationId}:${dto.clientMessageId}`, messageId);
+    }
+
+    // Update conversation metadata
+    conversation.lastMessage = newMessage;
+    conversation.updatedAt = now;
+
+    return {
+      success: true,
+      message: newMessage,
+      statusCode: 201,
+    };
+  }
+
+  /**
+   * Retrieves paginated messages for a conversation with cursor support
+   */
+  public getConversationMessages(
+    conversationId: string,
+    callerId: string,
+    cursor?: string,
+    limit: number = 50
+  ): { success: boolean; data?: PaginatedMessagesResult; error?: string; statusCode?: number } {
+    // 1. Check conversation exists
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    // 2. Verify membership
+    const members = this.conversationMembers.get(conversationId) || [];
+    const isMember = members.some((m) => m.userId === callerId);
+    if (!isMember) {
+      return { success: false, error: 'Access denied: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    // 3. Get message IDs
+    const messageIds = this.conversationMessages.get(conversationId) || [];
+    const safeLimit = Math.min(Math.max(1, limit), 100);
+
+    // If no messages
+    if (messageIds.length === 0) {
+      return {
+        success: true,
+        data: {
+          messages: [],
+          hasMore: false,
+          totalCount: 0,
+        },
+        statusCode: 200,
+      };
+    }
+
+    // Cursor pagination (cursor is a messageId)
+    let endIndex = messageIds.length;
+    if (cursor) {
+      const cursorIndex = messageIds.indexOf(cursor);
+      if (cursorIndex !== -1) {
+        endIndex = cursorIndex;
+      }
+    }
+
+    const startIndex = Math.max(0, endIndex - safeLimit);
+    const selectedIds = messageIds.slice(startIndex, endIndex);
+    const hasMore = startIndex > 0;
+    const nextCursor = hasMore ? messageIds[startIndex] : undefined;
+
+    const messagesList: Message[] = [];
+    for (const msgId of selectedIds) {
+      const msg = this.messages.get(msgId);
+      if (msg) {
+        // Filter out messages deleted for caller (Delete For Me)
+        if (msg.deletedFor && msg.deletedFor.includes(callerId)) {
+          continue;
+        }
+
+        // Attach reactions
+        const reactions = this.messageReactions.get(msg.id) || [];
+        const enrichedMsg: Message = { ...msg, reactions };
+
+        // Attach populated replyTo if replyToId exists
+        if (msg.replyToId) {
+          const original = this.messages.get(msg.replyToId);
+          if (original) {
+            enrichedMsg.replyTo = original.isDeleted
+              ? { ...original, content: 'This message was deleted' }
+              : original;
+          }
+        }
+
+        messagesList.push(enrichedMsg);
+      }
+    }
+
+    return {
+      success: true,
+      data: {
+        messages: messagesList,
+        nextCursor,
+        hasMore,
+        totalCount: messageIds.length,
+      },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Checks if a user is an active member of a conversation
+   */
+  public isConversationMember(conversationId: string, userId: string): boolean {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.status === 'disbanded') return false;
+    const members = this.conversationMembers.get(conversationId) || [];
+    return members.some((m) => m.userId === userId && (!m.status || m.status === 'active'));
+  }
+
+  /**
+   * Returns a single message by ID
+   */
+  public getMessageById(messageId: string): Message | undefined {
+    return this.messages.get(messageId);
+  }
+
+  /**
+   * Edits message content (Step 10)
+   * Enforces server-authoritative ownership, text-only type, 15-minute time window,
+   * non-deleted status, and updates conversation metadata.
+   */
+  public editMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    dto: EditMessageDTO
+  ): { success: boolean; message?: Message; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(conversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const msg = this.messages.get(messageId);
+    if (!msg || msg.conversationId !== conversationId) {
+      return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    if (msg.isDeleted) {
+      return { success: false, error: 'Cannot edit a deleted message', statusCode: 400 };
+    }
+
+    if (msg.senderId !== userId) {
+      return { success: false, error: 'Forbidden: Only the message author can edit this message', statusCode: 403 };
+    }
+
+    if (msg.type !== MessageType.TEXT) {
+      return { success: false, error: 'Only text messages can be edited', statusCode: 400 };
+    }
+
+    // 15 minutes edit eligibility window (900,000 ms)
+    const elapsed = Date.now() - new Date(msg.createdAt).getTime();
+    if (elapsed > 15 * 60 * 1000) {
+      return { success: false, error: 'Messages can only be edited within 15 minutes of sending', statusCode: 400 };
+    }
+
+    const cleanContent = (dto.content || '').trim();
+    if (!cleanContent) {
+      return { success: false, error: 'Edited message content cannot be empty', statusCode: 400 };
+    }
+
+    if (cleanContent.length > 4000) {
+      return { success: false, error: 'Edited message exceeds maximum length of 4000 characters', statusCode: 400 };
+    }
+
+    const now = new Date().toISOString();
+    msg.content = cleanContent;
+    msg.isEdited = true;
+    msg.editedAt = now;
+    msg.updatedAt = now;
+
+    if (conversation.lastMessage?.id === messageId) {
+      conversation.lastMessage = { ...msg };
+      conversation.updatedAt = now;
+    }
+
+    return { success: true, message: msg, statusCode: 200 };
+  }
+
+  /**
+   * Deletes a message for self or everyone (Step 10)
+   * Self: Hides message from caller's view (deletedFor array)
+   * Everyone: Soft deletion tombstone with permission checks (author or group admin)
+   */
+  public deleteMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    deleteFor: 'self' | 'everyone'
+  ): { success: boolean; isDeletedForEveryone?: boolean; message?: Message; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(conversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const msg = this.messages.get(messageId);
+    if (!msg || msg.conversationId !== conversationId) {
+      return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    if (deleteFor === 'self') {
+      msg.deletedFor = msg.deletedFor || [];
+      if (!msg.deletedFor.includes(userId)) {
+        msg.deletedFor.push(userId);
+      }
+      return { success: true, isDeletedForEveryone: false, message: msg, statusCode: 200 };
+    }
+
+    // Delete for Everyone: author OR group admin/owner
+    const isAuthor = msg.senderId === userId;
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === userId);
+    const isGroupAdmin = conversation.type === ConversationType.GROUP &&
+      (callerMember?.role === ConversationMemberRole.OWNER || callerMember?.role === ConversationMemberRole.ADMIN);
+
+    if (!isAuthor && !isGroupAdmin) {
+      return { success: false, error: 'Forbidden: You do not have permission to delete this message for everyone', statusCode: 403 };
+    }
+
+    // Authors have a 24-hour window to delete for everyone (group admins can moderate anytime)
+    if (isAuthor && !isGroupAdmin) {
+      const elapsed = Date.now() - new Date(msg.createdAt).getTime();
+      if (elapsed > 24 * 60 * 60 * 1000) {
+        return { success: false, error: 'Messages can only be deleted for everyone within 24 hours of sending', statusCode: 400 };
+      }
+    }
+
+    const now = new Date().toISOString();
+    msg.isDeleted = true;
+    msg.deletedAt = now;
+    msg.deletedBy = userId;
+    msg.content = 'This message was deleted';
+    msg.attachments = undefined;
+    msg.reactions = [];
+    this.messageReactions.delete(messageId);
+    msg.updatedAt = now;
+
+    if (conversation.lastMessage?.id === messageId) {
+      conversation.lastMessage = { ...msg };
+      conversation.updatedAt = now;
+    }
+
+    return { success: true, isDeletedForEveryone: true, message: msg, statusCode: 200 };
+  }
+
+  /**
+   * Adds or toggles a message reaction (Step 10)
+   * Enforces approved reaction emoji set, uniqueness per user, and member access
+   */
+  public reactToMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    emoji: string
+  ): {
+    success: boolean;
+    action?: 'added' | 'removed' | 'updated';
+    emoji?: string;
+    reactions?: MessageReaction[];
+    message?: Message;
+    error?: string;
+    statusCode?: number;
+  } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(conversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const msg = this.messages.get(messageId);
+    if (!msg || msg.conversationId !== conversationId) {
+      return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    if (msg.isDeleted) {
+      return { success: false, error: 'Cannot react to a deleted message', statusCode: 400 };
+    }
+
+    const isApproved = (APPROVED_REACTIONS as readonly string[]).includes(emoji);
+    if (!isApproved) {
+      return {
+        success: false,
+        error: `Reaction emoji '${emoji}' is not supported. Approved reactions: ${APPROVED_REACTIONS.join(' ')}`,
+        statusCode: 400,
+      };
+    }
+
+    let reactions = this.messageReactions.get(messageId) || [];
+    const existingIdx = reactions.findIndex((r) => r.userId === userId);
+    let action: 'added' | 'removed' | 'updated';
+
+    if (existingIdx !== -1) {
+      if (reactions[existingIdx].emoji === emoji) {
+        // Toggle off reaction
+        reactions.splice(existingIdx, 1);
+        action = 'removed';
+      } else {
+        // Change to new emoji
+        reactions[existingIdx].emoji = emoji;
+        reactions[existingIdx].createdAt = new Date().toISOString();
+        action = 'updated';
+      }
+    } else {
+      const userProfile = this.profiles.get(userId);
+      reactions.push({
+        id: CryptoService.generateUUID(),
+        messageId,
+        conversationId,
+        emoji,
+        userId,
+        user: userProfile,
+        createdAt: new Date().toISOString(),
+      });
+      action = 'added';
+    }
+
+    this.messageReactions.set(messageId, reactions);
+    msg.reactions = [...reactions];
+
+    return { success: true, action, emoji, reactions, message: msg, statusCode: 200 };
+  }
+
+  /**
+   * Removes a user's reaction from a message (Step 10)
+   */
+  public removeReaction(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    emoji?: string
+  ): { success: boolean; reactions?: MessageReaction[]; message?: Message; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(conversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const msg = this.messages.get(messageId);
+    if (!msg || msg.conversationId !== conversationId) {
+      return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    let reactions = this.messageReactions.get(messageId) || [];
+    reactions = reactions.filter((r) => r.userId !== userId || (emoji && r.emoji !== emoji));
+    this.messageReactions.set(messageId, reactions);
+    msg.reactions = [...reactions];
+
+    return { success: true, reactions, message: msg, statusCode: 200 };
+  }
+
+  /**
+   * Forwards a message to one or more target conversations (Step 10)
+   * Validates access to source and all destinations, checks blocking & admin rules,
+   * preserves attachments, and marks messages with forwarded metadata.
+   */
+  public forwardMessage(
+    sourceConversationId: string,
+    messageId: string,
+    targetConversationIds: string[],
+    userId: string
+  ): { success: boolean; forwardedMessages?: Message[]; error?: string; statusCode?: number } {
+    const sourceConv = this.conversations.get(sourceConversationId);
+    if (!sourceConv) {
+      return { success: false, error: 'Source conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(sourceConversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of the source conversation', statusCode: 403 };
+    }
+
+    const sourceMsg = this.messages.get(messageId);
+    if (!sourceMsg || sourceMsg.conversationId !== sourceConversationId) {
+      return { success: false, error: 'Message not found in source conversation', statusCode: 404 };
+    }
+
+    if (sourceMsg.isDeleted) {
+      return { success: false, error: 'Cannot forward a deleted message', statusCode: 400 };
+    }
+
+    if (!targetConversationIds || targetConversationIds.length === 0) {
+      return { success: false, error: 'At least one target conversation must be specified', statusCode: 400 };
+    }
+
+    if (targetConversationIds.length > 10) {
+      return { success: false, error: 'Cannot forward to more than 10 conversations at once', statusCode: 400 };
+    }
+
+    // Validate access & rules for all destination conversations
+    for (const targetId of targetConversationIds) {
+      const targetConv = this.conversations.get(targetId);
+      if (!targetConv) {
+        return { success: false, error: `Target conversation ${targetId} not found`, statusCode: 404 };
+      }
+
+      if (!this.isConversationMember(targetId, userId)) {
+        return { success: false, error: `Forbidden: You are not a member of target conversation ${targetId}`, statusCode: 403 };
+      }
+
+      if (targetConv.type === ConversationType.DIRECT) {
+        const members = this.conversationMembers.get(targetId) || [];
+        const other = members.find((m) => m.userId !== userId);
+        if (other && this.isBlockedBidirectional(userId, other.userId)) {
+          return { success: false, error: 'Cannot forward message to a blocked contact', statusCode: 403 };
+        }
+      } else if (targetConv.type === ConversationType.GROUP) {
+        if (targetConv.settings?.onlyAdminsCanPost) {
+          const members = this.conversationMembers.get(targetId) || [];
+          const callerMember = members.find((m) => m.userId === userId);
+          const isAdmin = callerMember?.role === ConversationMemberRole.OWNER || callerMember?.role === ConversationMemberRole.ADMIN;
+          if (!isAdmin) {
+            return { success: false, error: `Posting is restricted to administrators in group '${targetConv.title || targetId}'`, statusCode: 403 };
+          }
+        }
+      }
+    }
+
+    const senderProfile = this.profiles.get(userId);
+    const now = new Date().toISOString();
+    const forwardedMessages: Message[] = [];
+
+    for (const targetId of targetConversationIds) {
+      const targetConv = this.conversations.get(targetId)!;
+      const newMsgId = CryptoService.generateUUID();
+
+      const forwardedMsg: Message = {
+        id: newMsgId,
+        conversationId: targetId,
+        senderId: userId,
+        sender: senderProfile,
+        content: sourceMsg.content,
+        type: sourceMsg.type,
+        status: MessageStatus.SENT,
+        isForwarded: true,
+        forwardedFromMessageId: sourceMsg.id,
+        attachments: sourceMsg.attachments ? [...sourceMsg.attachments] : undefined,
+        reactions: [],
+        isEdited: false,
+        isDeleted: false,
+        deletedFor: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      this.messages.set(newMsgId, forwardedMsg);
+      const msgList = this.conversationMessages.get(targetId) || [];
+      msgList.push(newMsgId);
+      this.conversationMessages.set(targetId, msgList);
+
+      targetConv.lastMessage = forwardedMsg;
+      targetConv.updatedAt = now;
+
+      forwardedMessages.push(forwardedMsg);
+    }
+
+    return { success: true, forwardedMessages, statusCode: 201 };
+  }
+
+  /**
+   * Retrieves message delivery and read details for participants (Step 10)
+   */
+  public getMessageDetails(
+    conversationId: string,
+    messageId: string,
+    userId: string
+  ): { success: boolean; data?: MessageDetailsResponse; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    if (!this.isConversationMember(conversationId, userId)) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const msg = this.messages.get(messageId);
+    if (!msg || msg.conversationId !== conversationId) {
+      return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const otherMembers = members.filter((m) => m.userId !== msg.senderId && (!m.status || m.status === 'active'));
+
+    const recipientStatuses: MessageRecipientStatus[] = otherMembers.map((m) => {
+      const profile = this.profiles.get(m.userId);
+      let status: 'sent' | 'delivered' | 'read' = 'sent';
+      let readAt: string | undefined = undefined;
+      let deliveredAt: string | undefined = undefined;
+
+      if (m.lastReadAt && new Date(m.lastReadAt) >= new Date(msg.createdAt)) {
+        status = 'read';
+        readAt = m.lastReadAt;
+        deliveredAt = msg.deliveredAt || msg.createdAt;
+      } else if (msg.status === MessageStatus.DELIVERED || msg.status === MessageStatus.READ) {
+        status = 'delivered';
+        deliveredAt = msg.deliveredAt || msg.createdAt;
+      } else {
+        status = 'sent';
+      }
+
+      return {
+        userId: m.userId,
+        user: profile,
+        status,
+        deliveredAt,
+        readAt,
+      };
+    });
+
+    return {
+      success: true,
+      data: {
+        message: msg,
+        recipientStatuses,
+      },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Retrieves raw message by ID (internal / testing helper)
+   */
+  public getMessage(messageId: string): Message | undefined {
+    return this.messages.get(messageId);
+  }
+
+  /**
+   * Saves or updates a raw message (internal / testing helper)
+   */
+  public saveMessage(message: Message): void {
+    this.messages.set(message.id, message);
+  }
+
+  /**
+   * Returns conversation members (optionally filtered to active only)
+   */
+  public getConversationMembers(conversationId: string, onlyActive: boolean = true): ConversationMember[] {
+    const members = this.conversationMembers.get(conversationId) || [];
+    if (!onlyActive) return members;
+    return members.filter((m) => !m.status || m.status === 'active');
+  }
+
+  /**
+   * Acknowledges message delivery for recipient
+   * Verifies membership, ensures recipient is NOT the sender, and transitions SENT -> DELIVERED
+   */
+  public acknowledgeDelivery(
+    conversationId: string,
+    recipientId: string,
+    messageIds: string[]
+  ): { success: boolean; updatedMessageIds: string[]; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404, updatedMessageIds: [] };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const isMember = members.some((m) => m.userId === recipientId);
+    if (!isMember) {
+      return {
+        success: false,
+        error: 'Forbidden: You are not an authorized participant in this conversation',
+        statusCode: 403,
+        updatedMessageIds: [],
+      };
+    }
+
+    const updatedMessageIds: string[] = [];
+    const now = new Date().toISOString();
+
+    for (const msgId of messageIds) {
+      const msg = this.messages.get(msgId);
+      // Validations: must exist, belong to this conversation, recipient cannot acknowledge own message
+      if (!msg || msg.conversationId !== conversationId) continue;
+      if (msg.senderId === recipientId) continue;
+
+      // Only transition if currently SENT (do not downgrade READ)
+      if (msg.status === MessageStatus.SENT) {
+        msg.status = MessageStatus.DELIVERED;
+        msg.deliveredAt = now;
+        msg.updatedAt = now;
+        this.messages.set(msgId, msg);
+        updatedMessageIds.push(msgId);
+
+        if (conversation.lastMessage && conversation.lastMessage.id === msgId) {
+          conversation.lastMessage = msg;
+          conversation.updatedAt = now;
+        }
+      }
+    }
+
+    return { success: true, updatedMessageIds, statusCode: 200 };
+  }
+
+  /**
+   * Marks conversation messages as read up to specified message (or all)
+   * Enforces participant authorization, transitions SENT/DELIVERED -> READ, updates unread counts
+   */
+  public markConversationAsRead(
+    conversationId: string,
+    callerId: string,
+    upToMessageId?: string
+  ): {
+    success: boolean;
+    readMessageIds: string[];
+    unreadCount: number;
+    lastReadMessageId?: string;
+    error?: string;
+    statusCode?: number;
+  } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404, readMessageIds: [], unreadCount: 0 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId);
+    if (!callerMember) {
+      return {
+        success: false,
+        error: 'Forbidden: You are not an authorized participant in this conversation',
+        statusCode: 403,
+        readMessageIds: [],
+        unreadCount: 0,
+      };
+    }
+
+    const messageIds = this.conversationMessages.get(conversationId) || [];
+    if (messageIds.length === 0) {
+      return { success: true, readMessageIds: [], unreadCount: 0, lastReadMessageId: undefined, statusCode: 200 };
+    }
+
+    // Determine target read index
+    let targetIndex = messageIds.length - 1;
+    if (upToMessageId) {
+      const idx = messageIds.indexOf(upToMessageId);
+      if (idx !== -1) {
+        targetIndex = idx;
+      }
+    }
+
+    const targetMessageId = messageIds[targetIndex];
+    const now = new Date().toISOString();
+    const readMessageIds: string[] = [];
+
+    // Mark messages up to targetIndex as read
+    for (let i = 0; i <= targetIndex; i++) {
+      const msg = this.messages.get(messageIds[i]);
+      if (msg && msg.senderId !== callerId) {
+        if (msg.status === MessageStatus.SENT || msg.status === MessageStatus.DELIVERED) {
+          msg.status = MessageStatus.READ;
+          msg.readAt = now;
+          if (!msg.deliveredAt) {
+            msg.deliveredAt = now;
+          }
+          msg.updatedAt = now;
+          this.messages.set(msg.id, msg);
+          readMessageIds.push(msg.id);
+
+          if (conversation.lastMessage && conversation.lastMessage.id === msg.id) {
+            conversation.lastMessage = msg;
+            conversation.updatedAt = now;
+          }
+        }
+      }
+    }
+
+    // Update member's read position
+    callerMember.lastReadMessageId = targetMessageId;
+    callerMember.lastReadAt = now;
+
+    // Calculate remaining unread count after targetIndex
+    let remainingUnread = 0;
+    for (let i = targetIndex + 1; i < messageIds.length; i++) {
+      const msg = this.messages.get(messageIds[i]);
+      if (msg && msg.senderId !== callerId) {
+        remainingUnread++;
+      }
+    }
+
+    return {
+      success: true,
+      readMessageIds,
+      unreadCount: remainingUnread,
+      lastReadMessageId: targetMessageId,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Synchronizes conversation messages and status updates for reconnection recovery
+   */
+  public syncConversation(
+    conversationId: string,
+    callerId: string,
+    since?: string
+  ): {
+    success: boolean;
+    messages?: Message[];
+    statusUpdates?: { messageId: string; status: 'delivered' | 'read'; updatedAt: string }[];
+    unreadCount?: number;
+    lastReadMessageId?: string;
+    error?: string;
+    statusCode?: number;
+  } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId);
+    if (!callerMember) {
+      return {
+        success: false,
+        error: 'Forbidden: You are not an authorized participant in this conversation',
+        statusCode: 403,
+      };
+    }
+
+    const messageIds = this.conversationMessages.get(conversationId) || [];
+    const sinceTime = since ? new Date(since).getTime() : 0;
+
+    const newOrUpdatedMessages: Message[] = [];
+    const statusUpdates: { messageId: string; status: 'delivered' | 'read'; updatedAt: string }[] = [];
+
+    for (const msgId of messageIds) {
+      const msg = this.messages.get(msgId);
+      if (!msg) continue;
+
+      const createdTime = new Date(msg.createdAt).getTime();
+      const updatedTime = new Date(msg.updatedAt).getTime();
+
+      if (!since || createdTime > sinceTime || updatedTime > sinceTime) {
+        newOrUpdatedMessages.push(msg);
+        if (msg.status === MessageStatus.DELIVERED || msg.status === MessageStatus.READ) {
+          statusUpdates.push({
+            messageId: msg.id,
+            status: msg.status as 'delivered' | 'read',
+            updatedAt: msg.updatedAt,
+          });
+        }
+      }
+    }
+
+    // Unread count calculation
+    let unread = 0;
+    let lastReadIndex = -1;
+    if (callerMember.lastReadMessageId) {
+      lastReadIndex = messageIds.indexOf(callerMember.lastReadMessageId);
+    }
+    for (let i = 0; i < messageIds.length; i++) {
+      if (i <= lastReadIndex) continue;
+      const msg = this.messages.get(messageIds[i]);
+      if (msg && msg.senderId !== callerId) {
+        unread++;
+      }
+    }
+
+    return {
+      success: true,
+      messages: newOrUpdatedMessages,
+      statusUpdates,
+      unreadCount: unread,
+      lastReadMessageId: callerMember.lastReadMessageId,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Returns privacy-filtered presence for a target user relative to the observer
+   * Respects Step 04 Privacy Settings (onlineStatusVisibility: EVERYONE, CONTACTS, NOBODY)
+   */
+  public getUserPresenceFiltered(
+    targetUserId: string,
+    observerUserId: string,
+    actualPresence?: { status: PresenceStatus | string; lastSeenAt?: string | null }
+  ): { status: PresenceStatus; lastSeenAt?: string | null } {
+    const presence = actualPresence || { status: PresenceStatus.OFFLINE, lastSeenAt: null };
+    const targetProfile = this.profiles.get(targetUserId);
+    if (!targetProfile) {
+      return { status: PresenceStatus.OFFLINE, lastSeenAt: null };
+    }
+
+    // If querying own presence, always allowed
+    if (targetUserId === observerUserId) {
+      return {
+        status: (presence.status as PresenceStatus) || PresenceStatus.OFFLINE,
+        lastSeenAt: presence.lastSeenAt || null,
+      };
+    }
+
+    const visibility = targetProfile.privacy?.onlineStatusVisibility || PrivacyVisibility.EVERYONE;
+
+    if (visibility === PrivacyVisibility.NOBODY) {
+      return { status: PresenceStatus.OFFLINE, lastSeenAt: null };
+    }
+
+    if (visibility === PrivacyVisibility.CONTACTS) {
+      const isContact = this.isAcceptedContact(targetUserId, observerUserId);
+      if (!isContact) {
+        return { status: PresenceStatus.OFFLINE, lastSeenAt: null };
+      }
+    }
+
+    return {
+      status: (presence.status as PresenceStatus) || PresenceStatus.OFFLINE,
+      lastSeenAt: presence.lastSeenAt || null,
+    };
+  }
+
+  public isAcceptedContact(userAId: string, userBId: string): boolean {
+    const pairKey = this.getPairKey(userAId, userBId);
+    const relId = this.pairToRelationshipId.get(pairKey);
+    if (!relId) return false;
+    const rel = this.relationships.get(relId);
+    return !!rel && rel.status === RelationshipStatus.ACCEPTED;
+  }
+
+  // ============================================================================
+  // Step 08: Media Messaging & Attachments Pipeline
+  // ============================================================================
+
+  /**
+   * Initializes a media upload request with server-side validation and storage scoping
+   */
+  public initAttachment(
+    ownerId: string,
+    dto: InitUploadDTO
+  ): { success: boolean; attachment?: Attachment; error?: string; statusCode?: number } {
+    // 1. Verify owner account is active
+    const ownerAccount = this.accounts.get(ownerId);
+    if (!ownerAccount || ownerAccount.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Caller account is inactive or not found', statusCode: 401 };
+    }
+
+    // 2. If conversationId provided, verify membership & blocking shield
+    if (dto.conversationId) {
+      const conv = this.conversations.get(dto.conversationId);
+      if (!conv) {
+        return { success: false, error: 'Target conversation not found', statusCode: 404 };
+      }
+      const members = this.conversationMembers.get(dto.conversationId) || [];
+      const isMember = members.some((m) => m.userId === ownerId);
+      if (!isMember) {
+        return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+      }
+      if (conv.type === ConversationType.DIRECT) {
+        const otherMember = members.find((m) => m.userId !== ownerId);
+        if (otherMember && this.isBlockedBidirectional(ownerId, otherMember.userId)) {
+          return { success: false, error: 'Forbidden: Conversation is blocked', statusCode: 403 };
+        }
+      }
+    }
+
+    // 3. Validate metadata, MIME type and size limits
+    const storageService = StorageService.getInstance();
+    const validation = storageService.validateUploadMetadata(
+      dto.originalFileName,
+      dto.mimeType,
+      dto.fileSizeBytes,
+      dto.mediaCategory
+    );
+
+    if (!validation.isValid) {
+      return { success: false, error: validation.error || 'Invalid upload metadata', statusCode: 400 };
+    }
+
+    const attachmentId = CryptoService.generateUUID();
+    const sanitizedFileName = validation.sanitizedFileName!;
+    const lastDot = sanitizedFileName.lastIndexOf('.');
+    const fileExtension = lastDot !== -1 ? sanitizedFileName.substring(lastDot + 1).toLowerCase() : 'bin';
+
+    const storageKey = storageService.generateScopedStorageKey(
+      ownerId,
+      attachmentId,
+      sanitizedFileName,
+      dto.conversationId,
+      dto.mediaCategory
+    );
+
+    const now = new Date().toISOString();
+    const secureUrl = `/api/v1/media/${attachmentId}/download`;
+
+    const attachment: Attachment = {
+      id: attachmentId,
+      ownerId,
+      conversationId: dto.conversationId || null,
+      originalFileName: dto.originalFileName,
+      sanitizedFileName,
+      mimeType: validation.detectedMimeType || dto.mimeType,
+      mediaCategory: dto.mediaCategory,
+      fileExtension,
+      fileSizeBytes: dto.fileSizeBytes,
+      storageKey,
+      storageDriver: storageService.getProvider().driver,
+      uploadStatus: AttachmentStatus.INITIALIZING,
+      processingStatus: 'completed',
+      checksumSha256: dto.checksumSha256 || null,
+      secureUrl,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.attachments.set(attachmentId, attachment);
+
+    return {
+      success: true,
+      attachment,
+      statusCode: 201,
+    };
+  }
+
+  /**
+   * Directly uploads binary payload for an initialized attachment with magic bytes inspection
+   */
+  public async uploadAttachmentData(
+    attachmentId: string,
+    callerId: string,
+    data: Buffer | Uint8Array,
+    detectedMimeType?: string
+  ): Promise<{ success: boolean; attachment?: Attachment; error?: string; statusCode?: number }> {
+    const attachment = this.attachments.get(attachmentId);
+    if (!attachment || attachment.deletedAt) {
+      return { success: false, error: 'Attachment not found', statusCode: 404 };
+    }
+
+    if (attachment.ownerId !== callerId) {
+      return { success: false, error: 'Forbidden: You do not own this attachment', statusCode: 403 };
+    }
+
+    if (
+      attachment.uploadStatus !== AttachmentStatus.INITIALIZING &&
+      attachment.uploadStatus !== AttachmentStatus.UPLOADING
+    ) {
+      return { success: false, error: `Attachment cannot be uploaded in status ${attachment.uploadStatus}`, statusCode: 400 };
+    }
+
+    const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+
+    // Validate magic bytes against MIME type
+    const storageService = StorageService.getInstance();
+    const mimeToVerify = detectedMimeType || attachment.mimeType;
+    if (!storageService.verifyMagicBytes(buffer, mimeToVerify)) {
+      attachment.uploadStatus = AttachmentStatus.FAILED;
+      return { success: false, error: 'File content does not match declared MIME signature (magic bytes mismatch)', statusCode: 400 };
+    }
+
+    // Persist to storage provider
+    try {
+      await storageService.putObject(attachment.storageKey, buffer, attachment.mimeType);
+      const now = new Date().toISOString();
+      attachment.fileSizeBytes = buffer.length;
+      attachment.checksumSha256 = CryptoService.sha256(buffer.toString('binary'));
+      attachment.uploadStatus = AttachmentStatus.READY;
+      attachment.updatedAt = now;
+
+      return {
+        success: true,
+        attachment,
+        statusCode: 200,
+      };
+    } catch (err: any) {
+      attachment.uploadStatus = AttachmentStatus.FAILED;
+      return {
+        success: false,
+        error: `Storage write failure: ${err?.message || 'unknown error'}`,
+        statusCode: 500,
+      };
+    }
+  }
+
+  /**
+   * Completes upload with final dimension / duration metadata
+   */
+  public completeAttachmentUpload(
+    attachmentId: string,
+    callerId: string,
+    dto: CompleteUploadDTO
+  ): { success: boolean; attachment?: Attachment; error?: string; statusCode?: number } {
+    const attachment = this.attachments.get(attachmentId);
+    if (!attachment || attachment.deletedAt) {
+      return { success: false, error: 'Attachment not found', statusCode: 404 };
+    }
+
+    if (attachment.ownerId !== callerId) {
+      return { success: false, error: 'Forbidden: You do not own this attachment', statusCode: 403 };
+    }
+
+    const now = new Date().toISOString();
+    if (dto.width !== undefined) attachment.width = dto.width;
+    if (dto.height !== undefined) attachment.height = dto.height;
+    if (dto.durationSeconds !== undefined) attachment.durationSeconds = dto.durationSeconds;
+    if (dto.checksumSha256) attachment.checksumSha256 = dto.checksumSha256;
+
+    attachment.uploadStatus = AttachmentStatus.READY;
+    attachment.updatedAt = now;
+
+    return {
+      success: true,
+      attachment,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Authorizes and retrieves attachment metadata (Anti-IDOR Protection)
+   */
+  public getAttachment(
+    attachmentId: string,
+    callerId: string
+  ): { success: boolean; attachment?: Attachment; error?: string; statusCode?: number } {
+    const attachment = this.attachments.get(attachmentId);
+    if (!attachment || attachment.deletedAt) {
+      return { success: false, error: 'Attachment not found', statusCode: 404 };
+    }
+
+    // Anti-IDOR Authorization Check:
+    // 1. Owner always has access
+    if (attachment.ownerId === callerId) {
+      return { success: true, attachment, statusCode: 200 };
+    }
+
+    // 2. If attached to a conversation, caller MUST be a verified member of that conversation
+    if (attachment.conversationId) {
+      const members = this.conversationMembers.get(attachment.conversationId) || [];
+      const isMember = members.some((m) => m.userId === callerId);
+      if (!isMember) {
+        return { success: false, error: 'Forbidden: You are not authorized to view this attachment', statusCode: 403 };
+      }
+
+      // Check if conversation is blocked
+      const conv = this.conversations.get(attachment.conversationId);
+      if (conv && conv.type === ConversationType.DIRECT) {
+        const otherMember = members.find((m) => m.userId === callerId);
+        if (otherMember && this.isBlockedBidirectional(callerId, attachment.ownerId)) {
+          return { success: false, error: 'Forbidden: Cannot access media from a blocked relationship', statusCode: 403 };
+        }
+      }
+
+      return { success: true, attachment, statusCode: 200 };
+    }
+
+    // 3. Otherwise access forbidden
+    return { success: false, error: 'Forbidden: Access denied to private attachment', statusCode: 403 };
+  }
+
+  /**
+   * Authorizes and retrieves raw binary payload from storage
+   */
+  public async getAttachmentData(
+    attachmentId: string,
+    callerId: string
+  ): Promise<{ success: boolean; data?: Buffer; mimeType?: string; fileName?: string; error?: string; statusCode?: number }> {
+    const authResult = this.getAttachment(attachmentId, callerId);
+    if (!authResult.success || !authResult.attachment) {
+      return authResult;
+    }
+
+    const attachment = authResult.attachment;
+    const storageService = StorageService.getInstance();
+    const stored = await storageService.getObject(attachment.storageKey);
+
+    if (!stored) {
+      return { success: false, error: 'Media object not found in storage', statusCode: 404 };
+    }
+
+    return {
+      success: true,
+      data: stored.data,
+      mimeType: stored.mimeType,
+      fileName: attachment.sanitizedFileName,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Deletes an attachment (owner or admin only)
+   */
+  public async deleteAttachment(
+    attachmentId: string,
+    callerId: string
+  ): Promise<{ success: boolean; error?: string; statusCode?: number }> {
+    const attachment = this.attachments.get(attachmentId);
+    if (!attachment || attachment.deletedAt) {
+      return { success: false, error: 'Attachment not found', statusCode: 404 };
+    }
+
+    if (attachment.ownerId !== callerId) {
+      return { success: false, error: 'Forbidden: You do not have permission to delete this attachment', statusCode: 403 };
+    }
+
+    const now = new Date().toISOString();
+    attachment.deletedAt = now;
+    attachment.uploadStatus = AttachmentStatus.CANCELLED;
+    attachment.updatedAt = now;
+
+    // Remove from storage
+    const storageService = StorageService.getInstance();
+    await storageService.deleteObject(attachment.storageKey);
+
+    return { success: true, statusCode: 200 };
+  }
+
+  /**
+   * Retrieves conversation media gallery items
+   */
+  public getConversationAttachments(
+    conversationId: string,
+    callerId: string,
+    category?: MediaCategory
+  ): { success: boolean; attachments?: Attachment[]; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const isMember = members.some((m) => m.userId === callerId);
+    if (!isMember) {
+      return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    }
+
+    const results: Attachment[] = [];
+    for (const att of this.attachments.values()) {
+      if (
+        att.conversationId === conversationId &&
+        !att.deletedAt &&
+        att.uploadStatus === AttachmentStatus.READY
+      ) {
+        if (!category || att.mediaCategory === category) {
+          results.push(att);
+        }
+      }
+    }
+
+    // Sort newest first
+    results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    return {
+      success: true,
+      attachments: results,
+      statusCode: 200,
+    };
+  }
+
+  // ============================================================================
+  // STEP 09: GROUP CONVERSATIONS, MEMBER MANAGEMENT & ADMIN ROLES
+  // ============================================================================
+
+  /**
+   * Creates a new group conversation with creator as OWNER and initial members
+   */
+  public createGroupConversation(
+    creatorId: string,
+    dto: CreateGroupConversationDTO
+  ): { success: boolean; conversation?: Conversation; error?: string; statusCode?: number } {
+    // 1. Validate creator
+    const creatorAccount = this.accounts.get(creatorId);
+    if (!creatorAccount || creatorAccount.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Creator account is inactive or unauthorized', statusCode: 401 };
+    }
+
+    // 2. Validate title
+    const cleanTitle = (dto.title || '').trim();
+    if (!cleanTitle || cleanTitle.length > 100) {
+      return { success: false, error: 'Group title is required and must be between 1 and 100 characters', statusCode: 400 };
+    }
+
+    // 3. Validate description
+    const cleanDescription = dto.description ? dto.description.trim() : undefined;
+    if (cleanDescription && cleanDescription.length > 500) {
+      return { success: false, error: 'Group description cannot exceed 500 characters', statusCode: 400 };
+    }
+
+    // 4. Validate initial members
+    const memberIds: string[] = Array.isArray(dto.memberUserIds)
+      ? dto.memberUserIds
+      : Array.isArray((dto as any).participantIds)
+      ? (dto as any).participantIds
+      : [];
+    const uniqueMemberIds: string[] = Array.from(new Set<string>(memberIds)).filter((id) => id !== creatorId);
+
+    if (uniqueMemberIds.length > 500) {
+      return { success: false, error: 'Group cannot exceed 500 initial members', statusCode: 400 };
+    }
+
+    for (const mId of uniqueMemberIds) {
+      const targetAcc = this.accounts.get(mId);
+      if (!targetAcc || targetAcc.status !== AccountStatus.ACTIVE) {
+        return { success: false, error: `User ${mId} does not exist or is inactive`, statusCode: 404 };
+      }
+      if (this.isBlockedBidirectional(creatorId, mId)) {
+        return { success: false, error: `Cannot add user ${mId} due to blocking or privacy restrictions`, statusCode: 403 };
+      }
+    }
+
+    // 5. Build conversation and member entities
+    const now = new Date().toISOString();
+    const conversationId = CryptoService.generateUUID();
+
+    const creatorMember: ConversationMember = {
+      id: CryptoService.generateUUID(),
+      conversationId,
+      userId: creatorId,
+      user: this.profiles.get(creatorId),
+      role: ConversationMemberRole.OWNER,
+      joinedAt: now,
+      status: 'active',
+      isMuted: false,
+    };
+
+    const initialMembers: ConversationMember[] = [creatorMember];
+
+    for (const mId of uniqueMemberIds) {
+      initialMembers.push({
+        id: CryptoService.generateUUID(),
+        conversationId,
+        userId: mId,
+        user: this.profiles.get(mId),
+        role: ConversationMemberRole.MEMBER,
+        joinedAt: now,
+        invitedBy: creatorId,
+        status: 'active',
+        isMuted: false,
+      });
+    }
+
+    const settings: GroupSettings = {
+      onlyAdminsCanPost: dto.settings?.onlyAdminsCanPost ?? false,
+      onlyAdminsCanInvite: dto.settings?.onlyAdminsCanInvite ?? false,
+      onlyAdminsCanEditInfo: dto.settings?.onlyAdminsCanEditInfo ?? false,
+    };
+
+    const newConversation: Conversation = {
+      id: conversationId,
+      type: ConversationType.GROUP,
+      title: cleanTitle,
+      description: cleanDescription,
+      avatarUrl: dto.avatarUrl ? dto.avatarUrl.trim() : undefined,
+      createdBy: creatorId,
+      ownerId: creatorId,
+      status: 'active',
+      settings,
+      members: initialMembers,
+      memberCount: initialMembers.length,
+      unreadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.conversations.set(conversationId, newConversation);
+    this.conversationMembers.set(conversationId, initialMembers);
+    this.conversationMessages.set(conversationId, []);
+
+    return {
+      success: true,
+      conversation: newConversation,
+      statusCode: 201,
+    };
+  }
+
+  /**
+   * Adds new members to an existing group conversation
+   */
+  public addGroupMembers(
+    conversationId: string,
+    callerId: string,
+    memberUserIds: string[]
+  ): { success: boolean; addedMembers?: ConversationMember[]; conversation?: Conversation; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Cannot modify disbanded group', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this group', statusCode: 403 };
+    }
+
+    // Role permission check
+    const isOwnerOrAdmin = callerMember.role === ConversationMemberRole.OWNER || callerMember.role === ConversationMemberRole.ADMIN;
+    if (!isOwnerOrAdmin && conv.settings?.onlyAdminsCanInvite) {
+      return { success: false, error: 'Forbidden: Only administrators can invite new members to this group', statusCode: 403 };
+    }
+
+    if (!Array.isArray(memberUserIds) || memberUserIds.length === 0) {
+      return { success: false, error: 'memberUserIds must be a non-empty array of user UUIDs', statusCode: 400 };
+    }
+
+    const uniqueIds = Array.from(new Set(memberUserIds));
+    const addedMembers: ConversationMember[] = [];
+    const now = new Date().toISOString();
+
+    for (const targetId of uniqueIds) {
+      const targetAcc = this.accounts.get(targetId);
+      if (!targetAcc || targetAcc.status !== AccountStatus.ACTIVE) {
+        return { success: false, error: `User ${targetId} does not exist or is inactive`, statusCode: 404 };
+      }
+
+      if (this.isBlockedBidirectional(callerId, targetId)) {
+        return { success: false, error: `Cannot add user ${targetId} due to blocking restrictions`, statusCode: 403 };
+      }
+
+      // Check existing membership
+      const existing = members.find((m) => m.userId === targetId);
+      if (existing && (!existing.status || existing.status === 'active')) {
+        return { success: false, error: `User ${targetId} is already an active member of this group`, statusCode: 400 };
+      }
+
+      if (existing) {
+        // Re-activate member
+        existing.status = 'active';
+        existing.role = ConversationMemberRole.MEMBER;
+        existing.joinedAt = now;
+        existing.leftAt = undefined;
+        existing.invitedBy = callerId;
+        existing.user = this.profiles.get(targetId);
+        addedMembers.push(existing);
+      } else {
+        const newMember: ConversationMember = {
+          id: CryptoService.generateUUID(),
+          conversationId,
+          userId: targetId,
+          user: this.profiles.get(targetId),
+          role: ConversationMemberRole.MEMBER,
+          joinedAt: now,
+          status: 'active',
+          invitedBy: callerId,
+          isMuted: false,
+        };
+        members.push(newMember);
+        addedMembers.push(newMember);
+      }
+    }
+
+    conv.updatedAt = now;
+    const activeMembers = members.filter((m) => !m.status || m.status === 'active');
+    conv.members = activeMembers;
+    conv.memberCount = activeMembers.length;
+
+    return {
+      success: true,
+      addedMembers,
+      conversation: conv,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Removes a member from a group (Owner can remove anyone; Admin can remove ordinary members)
+   */
+  public removeGroupMember(
+    conversationId: string,
+    callerId: string,
+    targetUserId: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Cannot modify disbanded group', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this group', statusCode: 403 };
+    }
+
+    if (callerId === targetUserId) {
+      return { success: false, error: 'Use leave group endpoint to remove yourself from a group', statusCode: 400 };
+    }
+
+    const targetMember = members.find((m) => m.userId === targetUserId && (!m.status || m.status === 'active'));
+    if (!targetMember) {
+      return { success: false, error: 'Target user is not an active member of this group', statusCode: 404 };
+    }
+
+    // Authorization checks
+    if (callerMember.role === ConversationMemberRole.MEMBER) {
+      return { success: false, error: 'Forbidden: Only group owners and administrators can remove members', statusCode: 403 };
+    }
+
+    if (callerMember.role === ConversationMemberRole.ADMIN) {
+      if (targetMember.role === ConversationMemberRole.OWNER) {
+        return { success: false, error: 'Forbidden: Administrators cannot remove the group owner', statusCode: 403 };
+      }
+      if (targetMember.role === ConversationMemberRole.ADMIN) {
+        return { success: false, error: 'Forbidden: Administrators cannot remove other administrators', statusCode: 403 };
+      }
+    }
+
+    const now = new Date().toISOString();
+    targetMember.status = 'removed';
+    targetMember.leftAt = now;
+
+    conv.updatedAt = now;
+    const activeMembers = members.filter((m) => !m.status || m.status === 'active');
+    conv.members = activeMembers;
+    conv.memberCount = activeMembers.length;
+
+    return { success: true, statusCode: 200 };
+  }
+
+  /**
+   * Leave a group. If caller is OWNER, they must designate a new owner if other members remain.
+   */
+  public leaveGroup(
+    conversationId: string,
+    callerId: string,
+    dto?: LeaveGroupDTO
+  ): { success: boolean; disbanded?: boolean; newOwnerId?: string; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Group is already disbanded', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this group', statusCode: 403 };
+    }
+
+    const now = new Date().toISOString();
+    const otherActiveMembers = members.filter((m) => m.userId !== callerId && (!m.status || m.status === 'active'));
+
+    let disbanded = false;
+    let newOwnerId: string | undefined = undefined;
+
+    if (callerMember.role === ConversationMemberRole.OWNER) {
+      if (otherActiveMembers.length === 0) {
+        // Last member leaving disbands the group
+        conv.status = 'disbanded';
+        disbanded = true;
+      } else {
+        if (!dto || !dto.newOwnerUserId) {
+          return {
+            success: false,
+            error: 'Group owner must transfer ownership or provide newOwnerUserId before leaving',
+            statusCode: 400,
+          };
+        }
+
+        const candidate = otherActiveMembers.find((m) => m.userId === dto.newOwnerUserId);
+        if (!candidate) {
+          return { success: false, error: 'Designated new owner is not an active member of this group', statusCode: 400 };
+        }
+
+        candidate.role = ConversationMemberRole.OWNER;
+        conv.ownerId = candidate.userId;
+        newOwnerId = candidate.userId;
+      }
+    }
+
+    callerMember.status = 'left';
+    callerMember.leftAt = now;
+    conv.updatedAt = now;
+
+    const remainingActive = members.filter((m) => !m.status || m.status === 'active');
+    conv.members = remainingActive;
+    conv.memberCount = remainingActive.length;
+
+    return {
+      success: true,
+      disbanded,
+      newOwnerId,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Promotes or demotes a group member's role (Owner only)
+   */
+  public updateMemberRole(
+    conversationId: string,
+    callerId: string,
+    targetUserId: string,
+    role: ConversationMemberRole
+  ): { success: boolean; member?: ConversationMember; conversation?: Conversation; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Cannot modify disbanded group', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this group', statusCode: 403 };
+    }
+
+    if (callerMember.role !== ConversationMemberRole.OWNER) {
+      return { success: false, error: 'Forbidden: Only the group owner can modify member roles', statusCode: 403 };
+    }
+
+    if (callerId === targetUserId) {
+      return { success: false, error: 'Cannot modify own role; use ownership transfer instead', statusCode: 400 };
+    }
+
+    const targetMember = members.find((m) => m.userId === targetUserId && (!m.status || m.status === 'active'));
+    if (!targetMember) {
+      return { success: false, error: 'Target member not found in this group', statusCode: 404 };
+    }
+
+    if (role !== ConversationMemberRole.ADMIN && role !== ConversationMemberRole.MEMBER) {
+      return { success: false, error: 'Invalid target role. Must be admin or member', statusCode: 400 };
+    }
+
+    const now = new Date().toISOString();
+    targetMember.role = role;
+    conv.updatedAt = now;
+
+    const activeMembers = members
+      .filter((m) => !m.status || m.status === 'active')
+      .map((m) => ({
+        ...m,
+        user: this.profiles.get(m.userId),
+      }));
+
+    return {
+      success: true,
+      member: targetMember,
+      conversation: {
+        ...conv,
+        members: activeMembers,
+        memberCount: activeMembers.length,
+      },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Transfers group ownership from current owner to another active member (Owner only)
+   */
+  public transferGroupOwnership(
+    conversationId: string,
+    callerId: string,
+    newOwnerUserId: string
+  ): { success: boolean; conversation?: Conversation; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Cannot transfer ownership of a disbanded group', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember || callerMember.role !== ConversationMemberRole.OWNER) {
+      return { success: false, error: 'Forbidden: Only the current group owner can transfer ownership', statusCode: 403 };
+    }
+
+    if (callerId === newOwnerUserId) {
+      return { success: false, error: 'You are already the owner of this group', statusCode: 400 };
+    }
+
+    const targetMember = members.find((m) => m.userId === newOwnerUserId && (!m.status || m.status === 'active'));
+    if (!targetMember) {
+      return { success: false, error: 'Target user is not an active member of this group', statusCode: 404 };
+    }
+
+    const now = new Date().toISOString();
+    callerMember.role = ConversationMemberRole.ADMIN;
+    targetMember.role = ConversationMemberRole.OWNER;
+    conv.ownerId = newOwnerUserId;
+    conv.updatedAt = now;
+
+    return {
+      success: true,
+      conversation: conv,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Updates group information and/or settings
+   */
+  public updateGroup(
+    conversationId: string,
+    callerId: string,
+    dto: UpdateGroupConversationDTO
+  ): { success: boolean; conversation?: Conversation; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Cannot update a disbanded group', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this group', statusCode: 403 };
+    }
+
+    const isOwnerOrAdmin = callerMember.role === ConversationMemberRole.OWNER || callerMember.role === ConversationMemberRole.ADMIN;
+
+    // If updating settings, requires Owner or Admin
+    if (dto.settings && !isOwnerOrAdmin) {
+      return { success: false, error: 'Forbidden: Only administrators can update group settings', statusCode: 403 };
+    }
+
+    // If onlyAdminsCanEditInfo is true, editing title/desc/avatar requires Owner or Admin
+    const isEditingInfo = dto.title !== undefined || dto.description !== undefined || dto.avatarUrl !== undefined;
+    if (isEditingInfo && conv.settings?.onlyAdminsCanEditInfo && !isOwnerOrAdmin) {
+      return { success: false, error: 'Forbidden: Only administrators can edit group information', statusCode: 403 };
+    }
+
+    if (dto.title !== undefined) {
+      const cleanTitle = dto.title.trim();
+      if (!cleanTitle || cleanTitle.length > 100) {
+        return { success: false, error: 'Group title must be between 1 and 100 characters', statusCode: 400 };
+      }
+      conv.title = cleanTitle;
+    }
+
+    if (dto.description !== undefined) {
+      const cleanDesc = dto.description.trim();
+      if (cleanDesc.length > 500) {
+        return { success: false, error: 'Group description cannot exceed 500 characters', statusCode: 400 };
+      }
+      conv.description = cleanDesc || undefined;
+    }
+
+    if (dto.avatarUrl !== undefined) {
+      conv.avatarUrl = dto.avatarUrl.trim() || undefined;
+    }
+
+    if (dto.settings) {
+      conv.settings = {
+        onlyAdminsCanPost: dto.settings.onlyAdminsCanPost ?? conv.settings?.onlyAdminsCanPost ?? false,
+        onlyAdminsCanInvite: dto.settings.onlyAdminsCanInvite ?? conv.settings?.onlyAdminsCanInvite ?? false,
+        onlyAdminsCanEditInfo: dto.settings.onlyAdminsCanEditInfo ?? conv.settings?.onlyAdminsCanEditInfo ?? false,
+      };
+    }
+
+    const now = new Date().toISOString();
+    conv.updatedAt = now;
+
+    return {
+      success: true,
+      conversation: conv,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Retrieves active members of a conversation with full user profiles
+   */
+  public getGroupMembers(
+    conversationId: string,
+    callerId: string
+  ): { success: boolean; members?: ConversationMember[]; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv) {
+      return { success: false, error: 'Conversation not found', statusCode: 404 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember) {
+      return { success: false, error: 'Forbidden: You are not an active member of this conversation', statusCode: 403 };
+    }
+
+    const activeMembers = members.filter((m) => !m.status || m.status === 'active');
+    const enriched = activeMembers.map((m) => ({
+      ...m,
+      user: this.profiles.get(m.userId),
+    }));
+
+    return {
+      success: true,
+      members: enriched,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Disbands a group conversation (Owner only)
+   */
+  public disbandGroup(
+    conversationId: string,
+    callerId: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    const conv = this.conversations.get(conversationId);
+    if (!conv || conv.type !== ConversationType.GROUP) {
+      return { success: false, error: 'Group conversation not found', statusCode: 404 };
+    }
+    if (conv.status === 'disbanded') {
+      return { success: false, error: 'Group is already disbanded', statusCode: 400 };
+    }
+
+    const members = this.conversationMembers.get(conversationId) || [];
+    const callerMember = members.find((m) => m.userId === callerId && (!m.status || m.status === 'active'));
+    if (!callerMember || callerMember.role !== ConversationMemberRole.OWNER) {
+      return { success: false, error: 'Forbidden: Only the group owner can disband the group', statusCode: 403 };
+    }
+
+    const now = new Date().toISOString();
+    conv.status = 'disbanded';
+    conv.updatedAt = now;
+
+    for (const m of members) {
+      if (!m.status || m.status === 'active') {
+        m.status = 'left';
+        m.leftAt = now;
+      }
+    }
+
+    return { success: true, statusCode: 200 };
+  }
+
+  // ============================================================================
+  // STEP 11: NOTIFICATIONS, ALERT CENTER & DEVICE TOKEN REPOSITORIES
+  // ============================================================================
+
+  /**
+   * Seeds demo notifications for key accounts across multiple categories
+   */
+  private seedInitialNotifications(
+    aminaId: string,
+    adminId: string,
+    modId: string,
+    zainabId: string
+  ): void {
+    const now = Date.now();
+    const minAgo = (mins: number) => new Date(now - mins * 60 * 1000).toISOString();
+    const hourAgo = (hours: number) => new Date(now - hours * 3600 * 1000).toISOString();
+    const dayAgo = (days: number) => new Date(now - days * 86400 * 1000).toISOString();
+
+    // 1. Amina Notifications
+    this.createNotificationDirect({
+      id: 'notif_amina_001',
+      recipientId: aminaId,
+      actorId: adminId,
+      type: NotificationType.MESSAGE,
+      category: NotificationCategory.MESSAGE,
+      priority: NotificationPriority.NORMAL,
+      title: 'Abubakar Sadiq',
+      body: 'Ina son sanar da kai cewa an kammala sabon tsarin!',
+      metadata: {
+        actorName: 'Abubakar Sadiq',
+        actorHandle: 'abubakar_sadiq',
+        deepLink: '/chats/conv_amina_abubakar_001',
+      },
+      targetEntityReference: { entityType: 'conversation', entityId: 'conv_amina_abubakar_001' },
+      isRead: false,
+      createdAt: minAgo(5),
+    });
+
+    this.createNotificationDirect({
+      id: 'notif_amina_002',
+      recipientId: aminaId,
+      actorId: adminId,
+      type: NotificationType.REACTION,
+      category: NotificationCategory.MESSAGE,
+      priority: NotificationPriority.LOW,
+      title: 'Abubakar reacted to your message',
+      body: 'Abubakar reacted with 👍: "Checking the quarterly roadmap..."',
+      metadata: {
+        actorName: 'Abubakar Sadiq',
+        emoji: '👍',
+        deepLink: '/chats/conv_amina_abubakar_001',
+      },
+      targetEntityReference: { entityType: 'conversation', entityId: 'conv_amina_abubakar_001' },
+      isRead: false,
+      createdAt: minAgo(25),
+    });
+
+    this.createNotificationDirect({
+      id: 'notif_amina_003',
+      recipientId: aminaId,
+      actorId: modId,
+      type: NotificationType.CONNECTION_REQUEST,
+      category: NotificationCategory.CONNECTION,
+      priority: NotificationPriority.HIGH,
+      title: 'New Connection Request',
+      body: 'Fatima Bello (@fatima_bello) wants to connect with you on ArewaLink.',
+      metadata: {
+        actorName: 'Fatima Bello',
+        actorHandle: 'fatima_bello',
+        deepLink: '/contacts',
+      },
+      targetEntityReference: { entityType: 'user', entityId: modId },
+      isRead: false,
+      createdAt: hourAgo(2),
+    });
+
+    this.createNotificationDirect({
+      id: 'notif_amina_004',
+      recipientId: aminaId,
+      actorId: zainabId,
+      type: NotificationType.GROUP_INVITE,
+      category: NotificationCategory.GROUP,
+      priority: NotificationPriority.NORMAL,
+      title: 'Group Invitation: Arewa Tech Innovators',
+      body: 'Zainab invited you to join the group "Arewa Tech Innovators".',
+      metadata: {
+        actorName: 'Zainab Al-Hassan',
+        groupName: 'Arewa Tech Innovators',
+        deepLink: '/groups',
+      },
+      targetEntityReference: { entityType: 'group', entityId: 'group_tech_innovators' },
+      isRead: true,
+      readAt: hourAgo(1),
+      createdAt: hourAgo(4),
+    });
+
+    this.createNotificationDirect({
+      id: 'notif_amina_005',
+      recipientId: aminaId,
+      type: NotificationType.SECURITY_NEW_LOGIN,
+      category: NotificationCategory.SECURITY,
+      priority: NotificationPriority.CRITICAL,
+      title: 'Security Alert: New Sign-In Detected',
+      body: 'A new session was authenticated for your account from Chrome on Linux (Kano, Nigeria).',
+      metadata: {
+        deviceInfo: 'Chrome / Linux',
+        ipAddress: '102.89.44.12',
+        location: 'Kano, NG',
+        deepLink: '/settings/sessions',
+      },
+      targetEntityReference: { entityType: 'security', entityId: 'sec_event_001' },
+      isRead: true,
+      readAt: dayAgo(1),
+      createdAt: dayAgo(1),
+    });
+
+    this.createNotificationDirect({
+      id: 'notif_amina_006',
+      recipientId: aminaId,
+      type: NotificationType.SYSTEM_ANNOUNCEMENT,
+      category: NotificationCategory.SYSTEM,
+      priority: NotificationPriority.LOW,
+      title: 'ArewaLink 2.0 Notification Foundation Live',
+      body: 'Welcome to the Alert Center! Real-time alerts, quiet hours, and granular push preferences are now active.',
+      metadata: {
+        deepLink: '/settings/notifications',
+      },
+      targetEntityReference: { entityType: 'system', entityId: 'sys_announcement_001' },
+      isRead: true,
+      readAt: dayAgo(2),
+      createdAt: dayAgo(2),
+    });
+
+    // 2. Register sample device tokens
+    this.registerDeviceToken(aminaId, {
+      platform: DevicePlatform.WEB,
+      token: 'fcm_web_token_amina_alpha_demo_2026',
+      deviceId: 'web_browser_session_01',
+    });
+    this.registerDeviceToken(aminaId, {
+      platform: DevicePlatform.ANDROID,
+      token: 'fcm_android_token_amina_mobile_2026',
+      deviceId: 'pixel_8_pro_device_02',
+    });
+  }
+
+  private createNotificationDirect(notification: Notification): void {
+    this.notifications.set(notification.id, notification);
+    if (!this.userNotifications.has(notification.recipientId)) {
+      this.userNotifications.set(notification.recipientId, []);
+    }
+    const list = this.userNotifications.get(notification.recipientId)!;
+    if (!list.includes(notification.id)) {
+      list.unshift(notification.id);
+    }
+  }
+
+  /**
+   * Retrieves user's notification preferences, defaulting if not yet customized
+   */
+  public getNotificationPreferences(userId: string): NotificationPreferences {
+    let prefs = this.notificationPreferences.get(userId);
+    if (!prefs) {
+      prefs = {
+        userId,
+        messages: true,
+        groups: true,
+        calls: true,
+        mentions: true,
+        connections: true,
+        reactions: true,
+        security: true, // Always true and non-modifiable
+        sound: true,
+        vibration: true,
+        messagePreviews: true,
+        quietHoursEnabled: false,
+        quietHoursStart: '22:00',
+        quietHoursEnd: '07:00',
+        quietHoursTimezone: 'Africa/Lagos',
+        updatedAt: new Date().toISOString(),
+      };
+      this.notificationPreferences.set(userId, prefs);
+    }
+    return { ...prefs };
+  }
+
+  /**
+   * Updates user's notification preferences with strict validation
+   */
+  public updateNotificationPreferences(
+    userId: string,
+    updates: UpdateNotificationPreferencesDTO
+  ): NotificationPreferences {
+    const current = this.getNotificationPreferences(userId);
+    const updated: NotificationPreferences = {
+      ...current,
+      ...(updates.messages !== undefined && { messages: Boolean(updates.messages) }),
+      ...(updates.groups !== undefined && { groups: Boolean(updates.groups) }),
+      ...(updates.calls !== undefined && { calls: Boolean(updates.calls) }),
+      ...(updates.mentions !== undefined && { mentions: Boolean(updates.mentions) }),
+      ...(updates.connections !== undefined && { connections: Boolean(updates.connections) }),
+      ...(updates.reactions !== undefined && { reactions: Boolean(updates.reactions) }),
+      security: true, // Security alerts remain immutable
+      ...(updates.sound !== undefined && { sound: Boolean(updates.sound) }),
+      ...(updates.vibration !== undefined && { vibration: Boolean(updates.vibration) }),
+      ...(updates.messagePreviews !== undefined && { messagePreviews: Boolean(updates.messagePreviews) }),
+      ...(updates.quietHoursEnabled !== undefined && { quietHoursEnabled: Boolean(updates.quietHoursEnabled) }),
+      ...(updates.quietHoursStart && { quietHoursStart: updates.quietHoursStart }),
+      ...(updates.quietHoursEnd && { quietHoursEnd: updates.quietHoursEnd }),
+      ...(updates.quietHoursTimezone && { quietHoursTimezone: updates.quietHoursTimezone }),
+      updatedAt: new Date().toISOString(),
+    };
+    this.notificationPreferences.set(userId, updated);
+    return { ...updated };
+  }
+
+  /**
+   * Evaluates whether quiet hours are currently in effect for a given user
+   */
+  public isQuietHoursActive(userId: string, targetDate?: Date): boolean {
+    const prefs = this.getNotificationPreferences(userId);
+    if (!prefs.quietHoursEnabled) {
+      return false;
+    }
+
+    const now = targetDate || new Date();
+    // Parse start and end time (e.g., "22:00" and "07:00")
+    const [startH, startM] = prefs.quietHoursStart.split(':').map((n) => parseInt(n, 10) || 0);
+    const [endH, endM] = prefs.quietHoursEnd.split(':').map((n) => parseInt(n, 10) || 0);
+
+    const currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const startMinutes = startH * 60 + startM;
+    const endMinutes = endH * 60 + endM;
+
+    if (startMinutes <= endMinutes) {
+      // Normal daytime or same-day window (e.g., 09:00 to 17:00)
+      return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+    } else {
+      // Overnight window spanning midnight (e.g., 22:00 to 07:00)
+      return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+    }
+  }
+
+  /**
+   * Creates and stores a new notification with preference enforcement, privacy masking, and quiet-hours evaluation
+   */
+  public createNotification(params: {
+    recipientId: string;
+    actorId?: string;
+    type: NotificationType;
+    category: NotificationCategory;
+    priority?: NotificationPriority;
+    title: string;
+    body: string;
+    metadata?: Record<string, any>;
+    targetEntityReference?: {
+      entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call' | 'status';
+      entityId: string;
+    };
+    expiresAt?: string;
+  }): {
+    notification: Notification;
+    suppressedPush: boolean;
+    suppressedInApp: boolean;
+    suppressedByPreferences: boolean;
+  } {
+    const prefs = this.getNotificationPreferences(params.recipientId);
+    const isSecurity =
+      params.type === NotificationType.SECURITY_NEW_LOGIN ||
+      params.type === NotificationType.SECURITY_PASSWORD_CHANGED ||
+      params.category === NotificationCategory.SECURITY;
+
+    // Check relationship blocking: if actor is blocked by recipient, suppress completely
+    if (params.actorId && this.isBlocked(params.recipientId, params.actorId)) {
+      return {
+        notification: {
+          id: `suppressed_${Date.now()}`,
+          recipientId: params.recipientId,
+          type: params.type,
+          category: params.category,
+          priority: NotificationPriority.LOW,
+          title: params.title,
+          body: '',
+          metadata: {},
+          isRead: true,
+          createdAt: new Date().toISOString(),
+        },
+        suppressedPush: true,
+        suppressedInApp: true,
+        suppressedByPreferences: true,
+      };
+    }
+
+    // Determine priority
+    let priority = params.priority;
+    if (!priority) {
+      if (isSecurity) priority = NotificationPriority.CRITICAL;
+      else if (
+        params.type === NotificationType.MENTION ||
+        params.type === NotificationType.CALL_MISSED ||
+        params.type === NotificationType.CONNECTION_REQUEST
+      ) {
+        priority = NotificationPriority.HIGH;
+      } else if (params.type === NotificationType.REACTION) {
+        priority = NotificationPriority.LOW;
+      } else {
+        priority = NotificationPriority.NORMAL;
+      }
+    }
+
+    // Category and type preference enforcement
+    let suppressedByPreferences = false;
+    if (!isSecurity) {
+      if (params.category === NotificationCategory.MESSAGE && !prefs.messages) {
+        suppressedByPreferences = true;
+      } else if (params.category === NotificationCategory.GROUP && !prefs.groups) {
+        suppressedByPreferences = true;
+      } else if (params.type === NotificationType.REACTION && !prefs.reactions) {
+        suppressedByPreferences = true;
+      } else if (params.type === NotificationType.MENTION && !prefs.mentions) {
+        suppressedByPreferences = true;
+      } else if (params.category === NotificationCategory.CALL && !prefs.calls) {
+        suppressedByPreferences = true;
+      } else if (params.category === NotificationCategory.CONNECTION && !prefs.connections) {
+        suppressedByPreferences = true;
+      }
+    }
+
+    // Quiet hours evaluation: non-critical notifications suppress push/sound alerts
+    const inQuietHours = this.isQuietHoursActive(params.recipientId);
+    const suppressedPush = suppressedByPreferences || (inQuietHours && priority !== NotificationPriority.CRITICAL);
+    const suppressedInApp = suppressedByPreferences;
+
+    // In-app notifications retain the full message body for the authenticated user,
+    // while push delivery sanitization handles preview masking based on recipient preferences.
+    const body = params.body;
+
+    const id = `notif_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const now = new Date().toISOString();
+
+    const notification: Notification = {
+      id,
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      category: params.category,
+      priority,
+      title: params.title,
+      body,
+      metadata: params.metadata || {},
+      targetEntityReference: params.targetEntityReference,
+      isRead: false,
+      createdAt: now,
+      expiresAt: params.expiresAt,
+    };
+
+    // Persist notification record
+    this.notifications.set(id, notification);
+    if (!this.userNotifications.has(params.recipientId)) {
+      this.userNotifications.set(params.recipientId, []);
+    }
+    this.userNotifications.get(params.recipientId)!.unshift(id);
+
+    return {
+      notification: { ...notification },
+      suppressedPush,
+      suppressedInApp,
+      suppressedByPreferences,
+    };
+  }
+
+  /**
+   * Retrieves notifications with category filtering and cursor-based pagination
+   */
+  public getNotifications(
+    userId: string,
+    query?: GetNotificationsQueryDTO
+  ): PaginatedNotificationsResult {
+    const notifIds = this.userNotifications.get(userId) || [];
+    let items: Notification[] = [];
+
+    for (const id of notifIds) {
+      const notif = this.notifications.get(id);
+      if (notif) {
+        items.push(notif);
+      }
+    }
+
+    // Category filter
+    if (query?.category && query.category !== NotificationCategory.ALL) {
+      items = items.filter((n) => n.category === query.category);
+    }
+
+    // Unread filter
+    if (query?.unreadOnly) {
+      items = items.filter((n) => !n.isRead);
+    }
+
+    const totalUnread = this.getUnreadNotificationCount(userId);
+    const limit = Math.min(query?.limit || 20, 50);
+
+    let startIndex = 0;
+    if (query?.cursor) {
+      const cursorIdx = items.findIndex((n) => n.id === query.cursor);
+      if (cursorIdx !== -1) {
+        startIndex = cursorIdx + 1;
+      }
+    }
+
+    const paginated = items.slice(startIndex, startIndex + limit);
+    const nextCursor = startIndex + limit < items.length ? paginated[paginated.length - 1]?.id : undefined;
+
+    return {
+      notifications: paginated.map((n) => ({ ...n })),
+      nextCursor,
+      totalUnread,
+      hasMore: startIndex + limit < items.length,
+    };
+  }
+
+  /**
+   * Returns current count of unread notifications for a user
+   */
+  public getUnreadNotificationCount(userId: string): number {
+    const notifIds = this.userNotifications.get(userId) || [];
+    let count = 0;
+    for (const id of notifIds) {
+      const n = this.notifications.get(id);
+      if (n && !n.isRead) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Marks a single notification as read
+   */
+  public markNotificationAsRead(
+    userId: string,
+    notificationId: string
+  ): {
+    success: boolean;
+    unreadCount: number;
+    notification?: Notification;
+    error?: string;
+    statusCode?: number;
+  } {
+    const notif = this.notifications.get(notificationId);
+    if (!notif) {
+      return { success: false, unreadCount: this.getUnreadNotificationCount(userId), error: 'Notification not found', statusCode: 404 };
+    }
+    if (notif.recipientId !== userId) {
+      return { success: false, unreadCount: this.getUnreadNotificationCount(userId), error: 'Forbidden: Cannot update notification of another user', statusCode: 403 };
+    }
+
+    if (!notif.isRead) {
+      notif.isRead = true;
+      notif.readAt = new Date().toISOString();
+    }
+
+    return {
+      success: true,
+      unreadCount: this.getUnreadNotificationCount(userId),
+      notification: { ...notif },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Marks all notifications (or all in a category) for a user as read
+   */
+  public markAllNotificationsAsRead(
+    userId: string,
+    category?: NotificationCategory
+  ): { success: boolean; readCount: number; unreadCount: number } {
+    const notifIds = this.userNotifications.get(userId) || [];
+    const now = new Date().toISOString();
+    let readCount = 0;
+
+    for (const id of notifIds) {
+      const notif = this.notifications.get(id);
+      if (notif && !notif.isRead) {
+        if (!category || category === NotificationCategory.ALL || notif.category === category) {
+          notif.isRead = true;
+          notif.readAt = now;
+          readCount++;
+        }
+      }
+    }
+
+    return {
+      success: true,
+      readCount,
+      unreadCount: this.getUnreadNotificationCount(userId),
+    };
+  }
+
+  /**
+   * Deletes a notification belonging to the user
+   */
+  public deleteNotification(
+    userId: string,
+    notificationId: string
+  ): { success: boolean; unreadCount: number; error?: string; statusCode?: number } {
+    const notif = this.notifications.get(notificationId);
+    if (!notif) {
+      return { success: false, unreadCount: this.getUnreadNotificationCount(userId), error: 'Notification not found', statusCode: 404 };
+    }
+    if (notif.recipientId !== userId) {
+      return { success: false, unreadCount: this.getUnreadNotificationCount(userId), error: 'Forbidden: Cannot delete notification of another user', statusCode: 403 };
+    }
+
+    this.notifications.delete(notificationId);
+    const userList = this.userNotifications.get(userId);
+    if (userList) {
+      const idx = userList.indexOf(notificationId);
+      if (idx !== -1) {
+        userList.splice(idx, 1);
+      }
+    }
+
+    return {
+      success: true,
+      unreadCount: this.getUnreadNotificationCount(userId),
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Registers or updates a device push token for mobile/web delivery
+   */
+  public registerDeviceToken(
+    userId: string,
+    dto: RegisterDeviceTokenDTO
+  ): DeviceToken {
+    const now = new Date().toISOString();
+    if (!this.userDeviceTokens.has(userId)) {
+      this.userDeviceTokens.set(userId, new Set());
+    }
+
+    // Check if token already exists for this user
+    const tokenSet = this.userDeviceTokens.get(userId)!;
+    for (const tId of tokenSet) {
+      const existing = this.deviceTokens.get(tId);
+      if (existing && existing.token === dto.token) {
+        existing.platform = dto.platform;
+        existing.deviceId = dto.deviceId;
+        existing.isActive = true;
+        existing.lastUsedAt = now;
+        return { ...existing };
+      }
+    }
+
+    const id = `dtoken_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const newRecord: DeviceToken = {
+      id,
+      userId,
+      platform: dto.platform,
+      token: dto.token,
+      deviceId: dto.deviceId,
+      isActive: true,
+      createdAt: now,
+      lastUsedAt: now,
+    };
+
+    this.deviceTokens.set(id, newRecord);
+    tokenSet.add(id);
+    return { ...newRecord };
+  }
+
+  /**
+   * Unregisters a device token (e.g. on logout or app uninstall)
+   */
+  public unregisterDeviceToken(
+    userId: string,
+    tokenIdOrToken: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    let token = this.deviceTokens.get(tokenIdOrToken);
+    if (!token) {
+      for (const t of this.deviceTokens.values()) {
+        if (t.userId === userId && t.token === tokenIdOrToken) {
+          token = t;
+          break;
+        }
+      }
+    }
+
+    if (!token) {
+      return { success: false, error: 'Device token not found', statusCode: 404 };
+    }
+    if (token.userId !== userId) {
+      return { success: false, error: 'Forbidden: Token does not belong to user', statusCode: 403 };
+    }
+
+    token.isActive = false;
+    this.deviceTokens.delete(token.id);
+    this.userDeviceTokens.get(userId)?.delete(token.id);
+
+    return { success: true, statusCode: 200 };
+  }
+
+  /**
+   * Retrieves all active device push tokens for a recipient
+   */
+  public getUserActiveDeviceTokens(userId: string): DeviceToken[] {
+    const tokenSet = this.userDeviceTokens.get(userId);
+    if (!tokenSet) return [];
+
+    const active: DeviceToken[] = [];
+    for (const tId of tokenSet) {
+      const t = this.deviceTokens.get(tId);
+      if (t && t.isActive) {
+        active.push({ ...t });
+      }
+    }
+    return active;
+  }
+
+  // ============================================================================
+  // Step 12 Methods: Voice & Video Calling Foundation
+  // ============================================================================
+
+  /**
+   * Authoritatively initiates a call session between caller and recipient
+   */
+  public createCallSession(
+    callerId: string,
+    recipientId: string,
+    type: CallType,
+    conversationId?: string
+  ): { success: boolean; call?: CallSession; error?: string; statusCode?: number } {
+    if (!callerId || !recipientId) {
+      return { success: false, error: 'Caller and recipient IDs are required', statusCode: 400 };
+    }
+
+    if (callerId === recipientId) {
+      return { success: false, error: 'Cannot initiate a call with yourself', statusCode: 400 };
+    }
+
+    const callerAcc = this.accounts.get(callerId);
+    if (!callerAcc || callerAcc.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Caller account not found or not active', statusCode: 403 };
+    }
+
+    const recipientAcc = this.accounts.get(recipientId);
+    if (!recipientAcc || recipientAcc.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'Recipient account not found or not active', statusCode: 404 };
+    }
+
+    // Bidirectional blocking shield: neither party can call if blocked
+    if (this.isBlockedBidirectional(callerId, recipientId)) {
+      return { success: false, error: 'Cannot call user: relationship blocked', statusCode: 403 };
+    }
+
+    // Busy check for caller: cannot start a new call if caller already in active call
+    const activeCallerCall = this.getActiveCallForUser(callerId);
+    if (activeCallerCall) {
+      return { success: false, error: 'Caller is already in an active call', statusCode: 409 };
+    }
+
+    // Verify or find direct conversation
+    let targetConvId = conversationId;
+    if (!targetConvId) {
+      const directConv = this.getOrCreateDirectConversation(callerId, recipientId);
+      if (!directConv.conversation) {
+        return { success: false, error: 'Could not create or find direct conversation', statusCode: 500 };
+      }
+      targetConvId = directConv.conversation.id;
+    } else {
+      const conv = this.conversations.get(targetConvId);
+      if (!conv) {
+        return { success: false, error: 'Conversation not found', statusCode: 404 };
+      }
+      const isMember = this.isConversationMember(targetConvId, callerId);
+      if (!isMember) {
+        return { success: false, error: 'Caller is not a member of this conversation', statusCode: 403 };
+      }
+    }
+
+    const callerProfile = this.profiles.get(callerId);
+    const recipientProfile = this.profiles.get(recipientId);
+
+    const callId = `call_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const now = new Date().toISOString();
+
+    const newCall: CallSession = {
+      id: callId,
+      conversationId: targetConvId,
+      callerId,
+      recipientId,
+      caller: {
+        id: callerAcc.id,
+        handle: callerAcc.handle,
+        displayName: callerProfile?.fullName || callerAcc.handle,
+        avatarUrl: callerProfile?.avatarUrl,
+      },
+      recipient: {
+        id: recipientAcc.id,
+        handle: recipientAcc.handle,
+        displayName: recipientProfile?.fullName || recipientAcc.handle,
+        avatarUrl: recipientProfile?.avatarUrl,
+      },
+      type,
+      status: CallStatus.INITIATING,
+      durationSeconds: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // Store call session
+    this.callSessions.set(callId, newCall);
+
+    // Track calls by user
+    if (!this.userCalls.has(callerId)) this.userCalls.set(callerId, new Set());
+    if (!this.userCalls.has(recipientId)) this.userCalls.set(recipientId, new Set());
+    this.userCalls.get(callerId)!.add(callId);
+    this.userCalls.get(recipientId)!.add(callId);
+
+    // Track participants
+    const participantsMap = new Map<string, CallParticipant>();
+    participantsMap.set(callerId, {
+      userId: callerId,
+      role: 'caller',
+      isMuted: false,
+      isVideoOff: type === CallType.AUDIO,
+      joinedAt: now,
+    });
+    participantsMap.set(recipientId, {
+      userId: recipientId,
+      role: 'callee',
+      isMuted: false,
+      isVideoOff: type === CallType.AUDIO,
+    });
+    this.callParticipants.set(callId, participantsMap);
+
+    return { success: true, call: newCall, statusCode: 201 };
+  }
+
+  /**
+   * Retrieves a call session by ID with Anti-IDOR participant validation
+   */
+  public getCallSession(
+    callId: string,
+    requestingUserId?: string
+  ): { success: boolean; call?: CallSession; error?: string; statusCode?: number } {
+    const call = this.callSessions.get(callId);
+    if (!call) {
+      return { success: false, error: 'Call session not found', statusCode: 404 };
+    }
+
+    if (requestingUserId) {
+      const user = this.accounts.get(requestingUserId);
+      const isAdmin = user && (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN);
+      if (call.callerId !== requestingUserId && call.recipientId !== requestingUserId && !isAdmin) {
+        return { success: false, error: 'Not authorized to access this call session', statusCode: 403 };
+      }
+    }
+
+    return { success: true, call: { ...call } };
+  }
+
+  /**
+   * Checks if user has an active call session
+   */
+  public getActiveCallForUser(userId: string): CallSession | undefined {
+    const userCallIds = this.userCalls.get(userId);
+    if (!userCallIds) return undefined;
+
+    const activeStatuses = new Set([
+      CallStatus.INITIATING,
+      CallStatus.RINGING,
+      CallStatus.ACCEPTED,
+      CallStatus.CONNECTING,
+      CallStatus.CONNECTED,
+    ]);
+
+    for (const callId of userCallIds) {
+      const call = this.callSessions.get(callId);
+      if (call && activeStatuses.has(call.status)) {
+        return { ...call };
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Authoritatively transitions call state with state machine enforcement
+   */
+  public updateCallStatus(
+    callId: string,
+    requestingUserId: string,
+    newStatus: CallStatus,
+    options?: {
+      reason?: CallEndReason;
+      failureReason?: string;
+      answeredAt?: string;
+      endedAt?: string;
+      durationSeconds?: number;
+    }
+  ): { success: boolean; call?: CallSession; error?: string; statusCode?: number } {
+    const call = this.callSessions.get(callId);
+    if (!call) {
+      return { success: false, error: 'Call session not found', statusCode: 404 };
+    }
+
+    // Authorization: only caller, recipient, or admin
+    const isCaller = call.callerId === requestingUserId;
+    const isRecipient = call.recipientId === requestingUserId;
+    const user = this.accounts.get(requestingUserId);
+    const isAdmin = user && (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN);
+
+    if (!isCaller && !isRecipient && !isAdmin) {
+      return { success: false, error: 'Not authorized to update this call session', statusCode: 403 };
+    }
+
+    const currentStatus = call.status;
+
+    // Terminal statuses cannot transition further
+    const terminalStatuses = new Set([
+      CallStatus.ENDED,
+      CallStatus.DECLINED,
+      CallStatus.MISSED,
+      CallStatus.BUSY,
+      CallStatus.CANCELLED,
+      CallStatus.FAILED,
+      CallStatus.TIMEOUT,
+    ]);
+
+    if (terminalStatuses.has(currentStatus)) {
+      return { success: false, error: `Cannot transition call from terminal state: ${currentStatus}`, statusCode: 400 };
+    }
+
+    // State machine definition
+    const validTransitions: Record<CallStatus, Set<CallStatus>> = {
+      [CallStatus.IDLE]: new Set([CallStatus.INITIATING]),
+      [CallStatus.INITIATING]: new Set([
+        CallStatus.RINGING,
+        CallStatus.ACCEPTED,
+        CallStatus.DECLINED,
+        CallStatus.CANCELLED,
+        CallStatus.BUSY,
+        CallStatus.TIMEOUT,
+        CallStatus.FAILED,
+        CallStatus.ENDED,
+      ]),
+      [CallStatus.RINGING]: new Set([
+        CallStatus.ACCEPTED,
+        CallStatus.DECLINED,
+        CallStatus.CANCELLED,
+        CallStatus.BUSY,
+        CallStatus.TIMEOUT,
+        CallStatus.FAILED,
+        CallStatus.ENDED,
+      ]),
+      [CallStatus.ACCEPTED]: new Set([
+        CallStatus.CONNECTING,
+        CallStatus.CONNECTED,
+        CallStatus.FAILED,
+        CallStatus.ENDED,
+      ]),
+      [CallStatus.CONNECTING]: new Set([
+        CallStatus.CONNECTED,
+        CallStatus.FAILED,
+        CallStatus.ENDED,
+      ]),
+      [CallStatus.CONNECTED]: new Set([
+        CallStatus.ENDED,
+        CallStatus.FAILED,
+      ]),
+      [CallStatus.ENDED]: new Set(),
+      [CallStatus.DECLINED]: new Set(),
+      [CallStatus.MISSED]: new Set(),
+      [CallStatus.BUSY]: new Set(),
+      [CallStatus.CANCELLED]: new Set(),
+      [CallStatus.FAILED]: new Set(),
+      [CallStatus.TIMEOUT]: new Set(),
+    };
+
+    const allowed = validTransitions[currentStatus];
+    if (!allowed || !allowed.has(newStatus)) {
+      return {
+        success: false,
+        error: `Invalid call transition from ${currentStatus} to ${newStatus}`,
+        statusCode: 400,
+      };
+    }
+
+    const now = new Date().toISOString();
+    call.status = newStatus;
+    call.updatedAt = now;
+
+    if (newStatus === CallStatus.CONNECTED) {
+      call.answeredAt = options?.answeredAt || now;
+      if (!call.startedAt) call.startedAt = call.answeredAt;
+      const participants = this.callParticipants.get(callId);
+      if (participants) {
+        for (const p of participants.values()) {
+          if (!p.joinedAt) p.joinedAt = now;
+        }
+      }
+    }
+
+    if (terminalStatuses.has(newStatus)) {
+      call.endedAt = options?.endedAt || now;
+      if (call.answeredAt) {
+        const startMs = new Date(call.answeredAt).getTime();
+        const endMs = new Date(call.endedAt).getTime();
+        call.durationSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
+      } else {
+        call.durationSeconds = 0;
+      }
+      call.endedReason = options?.reason || this.getDefaultEndReasonForStatus(newStatus);
+      if (options?.failureReason) {
+        call.failureReason = options.failureReason;
+      }
+
+      const participants = this.callParticipants.get(callId);
+      if (participants) {
+        for (const p of participants.values()) {
+          if (!p.leftAt) p.leftAt = now;
+        }
+      }
+    }
+
+    this.callSessions.set(callId, call);
+    return { success: true, call: { ...call } };
+  }
+
+  private getDefaultEndReasonForStatus(status: CallStatus): CallEndReason {
+    switch (status) {
+      case CallStatus.DECLINED:
+        return CallEndReason.DECLINED;
+      case CallStatus.MISSED:
+        return CallEndReason.MISSED;
+      case CallStatus.BUSY:
+        return CallEndReason.BUSY;
+      case CallStatus.CANCELLED:
+        return CallEndReason.CANCELLED;
+      case CallStatus.TIMEOUT:
+        return CallEndReason.TIMEOUT;
+      case CallStatus.FAILED:
+        return CallEndReason.FAILED;
+      default:
+        return CallEndReason.NORMAL;
+    }
+  }
+
+  /**
+   * Updates media state (mute, video disabled) for a call participant
+   */
+  public updateCallMediaState(
+    callId: string,
+    userId: string,
+    isMuted?: boolean,
+    isVideoOff?: boolean
+  ): { success: boolean; error?: string; statusCode?: number } {
+    const call = this.callSessions.get(callId);
+    if (!call) {
+      return { success: false, error: 'Call session not found', statusCode: 404 };
+    }
+    const participants = this.callParticipants.get(callId);
+    if (!participants || !participants.has(userId)) {
+      return { success: false, error: 'Participant not found in call session', statusCode: 404 };
+    }
+    const participant = participants.get(userId)!;
+    if (isMuted !== undefined) participant.isMuted = isMuted;
+    if (isVideoOff !== undefined) participant.isVideoOff = isVideoOff;
+
+    return { success: true };
+  }
+
+  /**
+   * Returns paginated call history for a user
+   */
+  public getCallHistory(
+    userId: string,
+    options?: CallHistoryQueryDTO
+  ): { success: boolean; calls: CallHistoryItem[]; total: number; statusCode?: number } {
+    const userCallIds = this.userCalls.get(userId);
+    if (!userCallIds || userCallIds.size === 0) {
+      return { success: true, calls: [], total: 0 };
+    }
+
+    const items: CallHistoryItem[] = [];
+
+    for (const callId of userCallIds) {
+      const call = this.callSessions.get(callId);
+      if (!call) continue;
+
+      if (options?.type && call.type !== options.type) continue;
+      if (options?.status && call.status !== options.status) continue;
+
+      const isCaller = call.callerId === userId;
+      const peerId = isCaller ? call.recipientId : call.callerId;
+      const peerAcc = this.accounts.get(peerId);
+      const peerProf = this.profiles.get(peerId);
+
+      const peer = {
+        id: peerId,
+        handle: peerAcc?.handle || 'unknown',
+        displayName: peerProf?.fullName || peerAcc?.handle || 'Unknown User',
+        avatarUrl: peerProf?.avatarUrl,
+      };
+
+      items.push({
+        id: call.id,
+        conversationId: call.conversationId,
+        direction: isCaller ? 'outgoing' : 'incoming',
+        type: call.type,
+        status: call.status,
+        durationSeconds: call.durationSeconds,
+        peer,
+        startedAt: call.startedAt,
+        answeredAt: call.answeredAt,
+        endedAt: call.endedAt,
+        createdAt: call.createdAt,
+        endedReason: call.endedReason,
+      });
+    }
+
+    // Sort descending by createdAt
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const total = items.length;
+    const limit = options?.limit ?? 50;
+    const offset = options?.offset ?? 0;
+    const paginated = items.slice(offset, offset + limit);
+
+    return { success: true, calls: paginated, total };
+  }
+
+  /**
+   * Seeds demo call records
+   */
+  private seedInitialCalls(
+    aminaId: string,
+    adminId: string,
+    modId: string,
+    zainabId: string
+  ): void {
+    const now = Date.now();
+    const minAgo = (mins: number) => new Date(now - mins * 60 * 1000).toISOString();
+    const hourAgo = (hours: number) => new Date(now - hours * 3600 * 1000).toISOString();
+    const dayAgo = (days: number) => new Date(now - days * 86400 * 1000).toISOString();
+
+    const aminaAcc = this.accounts.get(aminaId);
+    const adminAcc = this.accounts.get(adminId);
+    const modAcc = this.accounts.get(modId);
+    const zainabAcc = this.accounts.get(zainabId);
+
+    const aminaProf = this.profiles.get(aminaId);
+    const adminProf = this.profiles.get(adminId);
+    const modProf = this.profiles.get(modId);
+    const zainabProf = this.profiles.get(zainabId);
+
+    const callsToSeed: CallSession[] = [
+      // 1. Incoming Voice Call from Abubakar (Admin) to Amina (Ended, duration 145s)
+      {
+        id: 'call_demo_001',
+        conversationId: 'conv_amina_abubakar_001',
+        callerId: adminId,
+        recipientId: aminaId,
+        caller: {
+          id: adminId,
+          handle: adminAcc?.handle || 'abubakar_sadiq',
+          displayName: adminProf?.fullName || 'Abubakar Sadiq',
+          avatarUrl: adminProf?.avatarUrl,
+        },
+        recipient: {
+          id: aminaId,
+          handle: aminaAcc?.handle || 'amina_bello',
+          displayName: aminaProf?.fullName || 'Dr. Amina Bello',
+          avatarUrl: aminaProf?.avatarUrl,
+        },
+        type: CallType.AUDIO,
+        status: CallStatus.ENDED,
+        startedAt: hourAgo(2),
+        answeredAt: hourAgo(2),
+        endedAt: new Date(new Date(hourAgo(2)).getTime() + 145000).toISOString(),
+        durationSeconds: 145,
+        endedReason: CallEndReason.NORMAL,
+        createdAt: hourAgo(2),
+        updatedAt: new Date(new Date(hourAgo(2)).getTime() + 145000).toISOString(),
+      },
+      // 2. Outgoing Video Call from Amina to Abubakar (Ended, duration 320s)
+      {
+        id: 'call_demo_002',
+        conversationId: 'conv_amina_abubakar_001',
+        callerId: aminaId,
+        recipientId: adminId,
+        caller: {
+          id: aminaId,
+          handle: aminaAcc?.handle || 'amina_bello',
+          displayName: aminaProf?.fullName || 'Dr. Amina Bello',
+          avatarUrl: aminaProf?.avatarUrl,
+        },
+        recipient: {
+          id: adminId,
+          handle: adminAcc?.handle || 'abubakar_sadiq',
+          displayName: adminProf?.fullName || 'Abubakar Sadiq',
+          avatarUrl: adminProf?.avatarUrl,
+        },
+        type: CallType.VIDEO,
+        status: CallStatus.ENDED,
+        startedAt: dayAgo(1),
+        answeredAt: dayAgo(1),
+        endedAt: new Date(new Date(dayAgo(1)).getTime() + 320000).toISOString(),
+        durationSeconds: 320,
+        endedReason: CallEndReason.NORMAL,
+        createdAt: dayAgo(1),
+        updatedAt: new Date(new Date(dayAgo(1)).getTime() + 320000).toISOString(),
+      },
+      // 3. Missed Voice Call from Zainab to Amina
+      {
+        id: 'call_demo_003',
+        conversationId: 'conv_amina_zainab_001',
+        callerId: zainabId,
+        recipientId: aminaId,
+        caller: {
+          id: zainabId,
+          handle: zainabAcc?.handle || 'zainab_kano',
+          displayName: zainabProf?.fullName || 'Zainab Ahmed',
+          avatarUrl: zainabProf?.avatarUrl,
+        },
+        recipient: {
+          id: aminaId,
+          handle: aminaAcc?.handle || 'amina_bello',
+          displayName: aminaProf?.fullName || 'Dr. Amina Bello',
+          avatarUrl: aminaProf?.avatarUrl,
+        },
+        type: CallType.AUDIO,
+        status: CallStatus.MISSED,
+        durationSeconds: 0,
+        endedReason: CallEndReason.MISSED,
+        createdAt: dayAgo(2),
+        updatedAt: dayAgo(2),
+      },
+      // 4. Declined Voice Call from Amina to Fatima Mod
+      {
+        id: 'call_demo_004',
+        conversationId: 'conv_amina_fatima_001',
+        callerId: aminaId,
+        recipientId: modId,
+        caller: {
+          id: aminaId,
+          handle: aminaAcc?.handle || 'amina_bello',
+          displayName: aminaProf?.fullName || 'Dr. Amina Bello',
+          avatarUrl: aminaProf?.avatarUrl,
+        },
+        recipient: {
+          id: modId,
+          handle: modAcc?.handle || 'fatima_mod',
+          displayName: modProf?.fullName || 'Fatima Kabir',
+          avatarUrl: modProf?.avatarUrl,
+        },
+        type: CallType.AUDIO,
+        status: CallStatus.DECLINED,
+        durationSeconds: 0,
+        endedReason: CallEndReason.DECLINED,
+        createdAt: dayAgo(3),
+        updatedAt: dayAgo(3),
+      },
+    ];
+
+    for (const call of callsToSeed) {
+      this.callSessions.set(call.id, call);
+      if (!this.userCalls.has(call.callerId)) this.userCalls.set(call.callerId, new Set());
+      if (!this.userCalls.has(call.recipientId)) this.userCalls.set(call.recipientId, new Set());
+      this.userCalls.get(call.callerId)!.add(call.id);
+      this.userCalls.get(call.recipientId)!.add(call.id);
+    }
+  }
+
+  // =========================================================================
+  // STEP 13: STATUS / STORIES & EPHEMERAL CONTENT FOUNDATION
+  // =========================================================================
+
+  public getUserStatusSummary(userId: string): StatusUserSummary | undefined {
+    const acc = this.accounts.get(userId);
+    const prof = this.profiles.get(userId);
+    if (!acc || !prof) return undefined;
+    return {
+      id: userId,
+      handle: acc.handle,
+      displayName: prof.fullName || acc.handle,
+      avatarUrl: prof.avatarUrl,
+    };
+  }
+
+  /**
+   * Evaluates server-authoritative privacy and access for a status.
+   * Enforces bidirectional blocking, accepted connection checks, custom audience rules,
+   * and expiration.
+   */
+  public canUserAccessStatus(
+    status: Status,
+    callerId: string
+  ): { allowed: boolean; reason?: string; statusCode?: number } {
+    // 1. Author always has access to their own status
+    if (status.userId === callerId) {
+      return { allowed: true };
+    }
+
+    // 2. Authoritative expiration check (24-hour lifetime)
+    if (status.isExpired || new Date(status.expiresAt).getTime() <= Date.now()) {
+      return { allowed: false, reason: 'Status has expired', statusCode: 410 };
+    }
+
+    // 3. Bidirectional blocking shield: If either user has blocked the other, status is completely inaccessible
+    if (this.isBlockedBidirectional(callerId, status.userId)) {
+      return {
+        allowed: false,
+        reason: 'Status not found or access denied by privacy restrictions',
+        statusCode: 404, // Hide existence from blocked peers
+      };
+    }
+
+    // 4. Privacy Visibility evaluation
+    switch (status.visibility) {
+      case StatusVisibility.EVERYONE:
+        return { allowed: true };
+
+      case StatusVisibility.MY_CONNECTIONS: {
+        const rel = this.getRelationshipBetween(callerId, status.userId);
+        if (!rel || rel.status !== RelationshipStatus.ACCEPTED) {
+          return {
+            allowed: false,
+            reason: 'Status is visible to accepted connections only',
+            statusCode: 403,
+          };
+        }
+        return { allowed: true };
+      }
+
+      case StatusVisibility.CUSTOM: {
+        // If allowedUserIds specified, caller must be explicitly included
+        if (status.allowedUserIds && status.allowedUserIds.length > 0) {
+          if (!status.allowedUserIds.includes(callerId)) {
+            return {
+              allowed: false,
+              reason: 'Caller is not in authorized audience for this custom status',
+              statusCode: 403,
+            };
+          }
+        }
+        // If excludedUserIds specified, caller must not be excluded
+        if (status.excludedUserIds && status.excludedUserIds.length > 0) {
+          if (status.excludedUserIds.includes(callerId)) {
+            return {
+              allowed: false,
+              reason: 'Caller is excluded from viewing this status',
+              statusCode: 403,
+            };
+          }
+        }
+        return { allowed: true };
+      }
+
+      default:
+        return { allowed: false, reason: 'Invalid visibility setting', statusCode: 400 };
+    }
+  }
+
+  /**
+   * Creates a new status (TEXT, IMAGE, or VIDEO)
+   * Authoritatively sets expiresAt = creation time + 24 hours
+   */
+  public createStatus(
+    userId: string,
+    data: CreateStatusDTO
+  ): { success: boolean; status?: Status; error?: string; statusCode?: number } {
+    const acc = this.accounts.get(userId);
+    if (!acc || acc.status !== AccountStatus.ACTIVE) {
+      return { success: false, error: 'User account not found or inactive', statusCode: 403 };
+    }
+
+    // Validate type
+    const validTypes = [StatusType.TEXT, StatusType.IMAGE, StatusType.VIDEO];
+    if (!validTypes.includes(data.type)) {
+      return { success: false, error: `Invalid status type: ${data.type}`, statusCode: 400 };
+    }
+
+    // Validate content based on type
+    if (data.type === StatusType.TEXT) {
+      const content = data.content?.trim();
+      if (!content || content.length === 0) {
+        return { success: false, error: 'Text content is required for text status', statusCode: 400 };
+      }
+      if (content.length > 700) {
+        return { success: false, error: 'Status text exceeds maximum length of 700 characters', statusCode: 400 };
+      }
+    } else {
+      // IMAGE or VIDEO status
+      if (!data.mediaId && !data.mediaUrl) {
+        return { success: false, error: 'mediaId or mediaUrl is required for media status', statusCode: 400 };
+      }
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    const statusId = `status_${CryptoService.generateUUID()}`;
+
+    const status: Status = {
+      id: statusId,
+      userId,
+      type: data.type,
+      content: data.content ? data.content.trim() : undefined,
+      mediaId: data.mediaId,
+      mediaUrl: data.mediaUrl,
+      mediaMimeType: data.mediaMimeType,
+      mediaThumbnailUrl: data.mediaThumbnailUrl,
+      mediaDuration: data.mediaDuration,
+      backgroundColor: data.backgroundColor || (data.type === StatusType.TEXT ? '#0F5A38' : undefined),
+      textColor: data.textColor || '#FFFFFF',
+      fontStyle: data.fontStyle || 'normal',
+      visibility: data.visibility || StatusVisibility.MY_CONNECTIONS,
+      allowedUserIds: data.allowedUserIds,
+      excludedUserIds: data.excludedUserIds,
+      expiresAt,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      isExpired: false,
+      viewsCount: 0,
+      reactionsCount: 0,
+      user: this.getUserStatusSummary(userId),
+    };
+
+    this.statuses.set(statusId, status);
+    if (!this.userStatuses.has(userId)) {
+      this.userStatuses.set(userId, new Set());
+    }
+    this.userStatuses.get(userId)!.add(statusId);
+
+    return { success: true, status, statusCode: 201 };
+  }
+
+  /**
+   * Retrieves status by ID with complete privacy and expiration validation
+   */
+  public getStatusById(
+    statusId: string,
+    callerId: string
+  ): { success: boolean; status?: Status; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    const access = this.canUserAccessStatus(status, callerId);
+    if (!access.allowed) {
+      return { success: false, error: access.reason || 'Access denied', statusCode: access.statusCode || 403 };
+    }
+
+    const hasViewed = Boolean(this.statusViewsByStatus.get(statusId)?.has(callerId));
+    const viewerReaction = this.statusReactionsByStatus.get(statusId)?.get(callerId)?.reaction;
+
+    return {
+      success: true,
+      status: {
+        ...status,
+        hasViewed,
+        viewerReaction,
+        user: this.getUserStatusSummary(status.userId),
+      },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Records view on a status.
+   * Enforces uniqueness (repeated views by same user do not inflate view count).
+   */
+  public recordStatusView(
+    statusId: string,
+    viewerId: string
+  ): { success: boolean; view?: StatusView; isNewView: boolean; viewsCount?: number; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, isNewView: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    const access = this.canUserAccessStatus(status, viewerId);
+    if (!access.allowed) {
+      return { success: false, isNewView: false, error: access.reason, statusCode: access.statusCode || 403 };
+    }
+
+    // Owner viewing own status is a no-op for view counts
+    if (viewerId === status.userId) {
+      return { success: true, isNewView: false, viewsCount: status.viewsCount };
+    }
+
+    if (!this.statusViewsByStatus.has(statusId)) {
+      this.statusViewsByStatus.set(statusId, new Map());
+    }
+
+    const statusViewsMap = this.statusViewsByStatus.get(statusId)!;
+    const existing = statusViewsMap.get(viewerId);
+
+    if (existing) {
+      existing.viewedAt = new Date().toISOString();
+      return { success: true, view: existing, isNewView: false, viewsCount: status.viewsCount };
+    }
+
+    const viewId = `view_${CryptoService.generateUUID()}`;
+    const now = new Date().toISOString();
+    const newView: StatusView = {
+      id: viewId,
+      statusId,
+      viewerId,
+      viewedAt: now,
+      createdAt: now,
+      viewer: this.getUserStatusSummary(viewerId),
+    };
+
+    this.statusViews.set(viewId, newView);
+    statusViewsMap.set(viewerId, newView);
+    status.viewsCount = (status.viewsCount || 0) + 1;
+
+    return { success: true, view: newView, isNewView: true, viewsCount: status.viewsCount };
+  }
+
+  /**
+   * Gets list of viewers for a status.
+   * STRICT IDOR BARRIER: Only the status owner can view the viewer list.
+   */
+  public getStatusViewers(
+    statusId: string,
+    callerId: string
+  ): { success: boolean; views?: StatusView[]; viewsCount?: number; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    if (status.userId !== callerId) {
+      return {
+        success: false,
+        error: 'Only the status owner is authorized to view the viewer list',
+        statusCode: 403,
+      };
+    }
+
+    const viewsMap = this.statusViewsByStatus.get(statusId);
+    const viewsList: StatusView[] = [];
+    if (viewsMap) {
+      for (const view of viewsMap.values()) {
+        viewsList.push({
+          ...view,
+          viewer: this.getUserStatusSummary(view.viewerId),
+        });
+      }
+    }
+
+    // Sort descending by viewedAt (most recent viewers first)
+    viewsList.sort((a, b) => new Date(b.viewedAt).getTime() - new Date(a.viewedAt).getTime());
+
+    return {
+      success: true,
+      views: viewsList,
+      viewsCount: status.viewsCount || viewsList.length,
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Adds or updates a reaction on an active status.
+   * Enforces one active reaction per user per status.
+   */
+  public addStatusReaction(
+    statusId: string,
+    userId: string,
+    reaction: string
+  ): {
+    success: boolean;
+    reactionRecord?: StatusReaction;
+    action?: 'added' | 'updated';
+    reactionsCount?: number;
+    error?: string;
+    statusCode?: number;
+  } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    const access = this.canUserAccessStatus(status, userId);
+    if (!access.allowed) {
+      return { success: false, error: access.reason, statusCode: access.statusCode || 403 };
+    }
+
+    const cleanReaction = reaction ? reaction.trim() : '';
+    if (!cleanReaction) {
+      return { success: false, error: 'Reaction cannot be empty', statusCode: 400 };
+    }
+
+    if (!this.statusReactionsByStatus.has(statusId)) {
+      this.statusReactionsByStatus.set(statusId, new Map());
+    }
+
+    const reactionsMap = this.statusReactionsByStatus.get(statusId)!;
+    const existing = reactionsMap.get(userId);
+
+    const now = new Date().toISOString();
+
+    if (existing) {
+      existing.reaction = cleanReaction;
+      existing.updatedAt = now;
+      return {
+        success: true,
+        reactionRecord: existing,
+        action: 'updated',
+        reactionsCount: status.reactionsCount,
+        statusCode: 200,
+      };
+    }
+
+    const reactionId = `rxn_${CryptoService.generateUUID()}`;
+    const newReaction: StatusReaction = {
+      id: reactionId,
+      statusId,
+      userId,
+      reaction: cleanReaction,
+      createdAt: now,
+      updatedAt: now,
+      user: this.getUserStatusSummary(userId),
+    };
+
+    this.statusReactions.set(reactionId, newReaction);
+    reactionsMap.set(userId, newReaction);
+    status.reactionsCount = (status.reactionsCount || 0) + 1;
+
+    return {
+      success: true,
+      reactionRecord: newReaction,
+      action: 'added',
+      reactionsCount: status.reactionsCount,
+      statusCode: 201,
+    };
+  }
+
+  /**
+   * Removes a reaction from a status
+   */
+  public removeStatusReaction(
+    statusId: string,
+    userId: string
+  ): { success: boolean; reactionsCount?: number; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    const reactionsMap = this.statusReactionsByStatus.get(statusId);
+    if (!reactionsMap || !reactionsMap.has(userId)) {
+      return { success: false, error: 'Reaction not found on status', statusCode: 404 };
+    }
+
+    const existing = reactionsMap.get(userId)!;
+    this.statusReactions.delete(existing.id);
+    reactionsMap.delete(userId);
+    status.reactionsCount = Math.max(0, (status.reactionsCount || 0) - 1);
+
+    return { success: true, reactionsCount: status.reactionsCount, statusCode: 200 };
+  }
+
+  /**
+   * Retrieves the authoritative status feed for a caller.
+   * Returns:
+   * - myStatus: caller's active statuses
+   * - recentUpdates: connections' active statuses with at least one unviewed item
+   * - viewedUpdates: connections' active statuses where all items have been viewed
+   */
+  public getStatusFeed(
+    callerId: string
+  ): { success: boolean; feed: StatusFeedResponse; statusCode?: number } {
+    const nowMs = Date.now();
+
+    // 1. My status
+    let myStatusGroup: StatusFeedUserGroup | undefined;
+    const myStatusIds = this.userStatuses.get(callerId);
+    if (myStatusIds && myStatusIds.size > 0) {
+      const myActiveStatuses: Status[] = [];
+      for (const sid of myStatusIds) {
+        const s = this.statuses.get(sid);
+        if (s && !s.isExpired && new Date(s.expiresAt).getTime() > nowMs) {
+          myActiveStatuses.push({
+            ...s,
+            hasViewed: true,
+            user: this.getUserStatusSummary(callerId),
+          });
+        }
+      }
+      // Sort chronologically ascending for stories playback
+      myActiveStatuses.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+      if (myActiveStatuses.length > 0) {
+        myStatusGroup = {
+          user: this.getUserStatusSummary(callerId)!,
+          statuses: myActiveStatuses,
+          hasUnseen: false,
+          lastUpdatedAt: myActiveStatuses[myActiveStatuses.length - 1].createdAt,
+        };
+      }
+    }
+
+    // 2. Discover statuses from other users
+    const userGroupsMap = new Map<string, Status[]>();
+
+    for (const [statusId, s] of this.statuses.entries()) {
+      if (s.userId === callerId) continue;
+      if (s.isExpired || new Date(s.expiresAt).getTime() <= nowMs) continue;
+
+      const access = this.canUserAccessStatus(s, callerId);
+      if (!access.allowed) continue;
+
+      if (!userGroupsMap.has(s.userId)) {
+        userGroupsMap.set(s.userId, []);
+      }
+
+      const hasViewed = Boolean(this.statusViewsByStatus.get(statusId)?.has(callerId));
+      const viewerReaction = this.statusReactionsByStatus.get(statusId)?.get(callerId)?.reaction;
+
+      userGroupsMap.get(s.userId)!.push({
+        ...s,
+        hasViewed,
+        viewerReaction,
+        user: this.getUserStatusSummary(s.userId),
+      });
+    }
+
+    const recentUpdates: StatusFeedUserGroup[] = [];
+    const viewedUpdates: StatusFeedUserGroup[] = [];
+
+    for (const [authorId, statuses] of userGroupsMap.entries()) {
+      statuses.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      const authorSummary = this.getUserStatusSummary(authorId);
+      if (!authorSummary) continue;
+
+      const hasUnseen = statuses.some((st) => !st.hasViewed);
+      const lastUpdatedAt = statuses[statuses.length - 1].createdAt;
+
+      const group: StatusFeedUserGroup = {
+        user: authorSummary,
+        statuses,
+        hasUnseen,
+        lastUpdatedAt,
+      };
+
+      if (hasUnseen) {
+        recentUpdates.push(group);
+      } else {
+        viewedUpdates.push(group);
+      }
+    }
+
+    // Sort groups descending by lastUpdatedAt (most recent update first)
+    recentUpdates.sort((a, b) => new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime());
+    viewedUpdates.sort((a, b) => new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime());
+
+    let totalActiveCount = (myStatusGroup?.statuses.length || 0);
+    for (const g of recentUpdates) totalActiveCount += g.statuses.length;
+    for (const g of viewedUpdates) totalActiveCount += g.statuses.length;
+
+    return {
+      success: true,
+      feed: {
+        myStatus: myStatusGroup,
+        recentUpdates,
+        viewedUpdates,
+        totalActiveCount,
+      },
+      statusCode: 200,
+    };
+  }
+
+  /**
+   * Deletes a status.
+   * Only the status owner or administrator can delete a status.
+   */
+  public deleteStatus(
+    statusId: string,
+    callerId: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) {
+      return { success: false, error: 'Status not found', statusCode: 404 };
+    }
+
+    const callerAcc = this.accounts.get(callerId);
+    const isOwner = status.userId === callerId;
+    const isAdmin = callerAcc?.role === UserRole.ADMIN || callerAcc?.role === UserRole.SUPER_ADMIN;
+
+    if (!isOwner && !isAdmin) {
+      return { success: false, error: 'Unauthorized to delete this status', statusCode: 403 };
+    }
+
+    status.isExpired = true;
+    const userSet = this.userStatuses.get(status.userId);
+    if (userSet) {
+      userSet.delete(statusId);
+    }
+
+    return { success: true, statusCode: 200 };
+  }
+
+  /**
+   * Sweeps active statuses and marks expired ones.
+   * Idempotent: safe to run repeatedly across multi-workers and server restarts.
+   */
+  public expireStatuses(): { expiredCount: number; expiredIds: string[] } {
+    const nowMs = Date.now();
+    const expiredIds: string[] = [];
+
+    for (const [id, status] of this.statuses.entries()) {
+      if (!status.isExpired && new Date(status.expiresAt).getTime() <= nowMs) {
+        status.isExpired = true;
+        expiredIds.push(id);
+      }
+    }
+
+    return { expiredCount: expiredIds.length, expiredIds };
+  }
+
+  /**
+   * Seeds demo statuses
+   */
+  private seedInitialStatuses(
+    aminaId: string,
+    adminId: string,
+    modId: string,
+    zainabId: string
+  ): void {
+    const now = Date.now();
+    const hourAgo = (h: number) => new Date(now - h * 3600 * 1000).toISOString();
+    const hoursAhead = (h: number) => new Date(now + h * 3600 * 1000).toISOString();
+
+    const statusesToSeed: Status[] = [
+      // 1. Dr. Amina Bello: Active Text status (Deep Forest)
+      {
+        id: 'status_demo_amina_001',
+        userId: aminaId,
+        type: StatusType.TEXT,
+        content: 'Excited to present at the Northern Healthcare Innovations Summit in Kano today! 🌿 #ArewaLink #Healthcare',
+        backgroundColor: '#0F5A38',
+        textColor: '#FFFFFF',
+        fontStyle: 'normal',
+        visibility: StatusVisibility.EVERYONE,
+        expiresAt: hoursAhead(20),
+        createdAt: hourAgo(4),
+        updatedAt: hourAgo(4),
+        isExpired: false,
+        viewsCount: 2,
+        reactionsCount: 1,
+        user: this.getUserStatusSummary(aminaId),
+      },
+      // 2. Abubakar Sadiq (Admin): Active Image status (Sunset over Dala Hill)
+      {
+        id: 'status_demo_admin_001',
+        userId: adminId,
+        type: StatusType.IMAGE,
+        content: 'Sunset over Dala Hill, Kano. Ancient heritage meets modern resilience.',
+        mediaUrl: 'https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=80',
+        mediaThumbnailUrl: 'https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=300&q=80',
+        visibility: StatusVisibility.MY_CONNECTIONS,
+        expiresAt: hoursAhead(18),
+        createdAt: hourAgo(6),
+        updatedAt: hourAgo(6),
+        isExpired: false,
+        viewsCount: 1,
+        reactionsCount: 1,
+        user: this.getUserStatusSummary(adminId),
+      },
+      // 3. Fatima Kabir (Moderator): Active Text status (Sahel Earth)
+      {
+        id: 'status_demo_mod_001',
+        userId: modId,
+        type: StatusType.TEXT,
+        content: 'Community safety updates are now live. Thank you everyone for keeping ArewaLink welcoming and secure! 🛡️',
+        backgroundColor: '#2B1E12',
+        textColor: '#FFFFFF',
+        fontStyle: 'normal',
+        visibility: StatusVisibility.MY_CONNECTIONS,
+        expiresAt: hoursAhead(22),
+        createdAt: hourAgo(2),
+        updatedAt: hourAgo(2),
+        isExpired: false,
+        viewsCount: 0,
+        reactionsCount: 0,
+        user: this.getUserStatusSummary(modId),
+      },
+      // 4. Zainab Ibrahim: Active Text status (Arewa Noir)
+      {
+        id: 'status_demo_zainab_001',
+        userId: zainabId,
+        type: StatusType.TEXT,
+        content: 'Crafting the next generation of Arewa textile designs in Zaria today ✨',
+        backgroundColor: '#161E1A',
+        textColor: '#D4AF37',
+        fontStyle: 'normal',
+        visibility: StatusVisibility.EVERYONE,
+        expiresAt: hoursAhead(23),
+        createdAt: hourAgo(1),
+        updatedAt: hourAgo(1),
+        isExpired: false,
+        viewsCount: 0,
+        reactionsCount: 0,
+        user: this.getUserStatusSummary(zainabId),
+      },
+      // 5. Expired Status for Amina (Created 28 hours ago, expired 4 hours ago)
+      {
+        id: 'status_demo_amina_expired_001',
+        userId: aminaId,
+        type: StatusType.TEXT,
+        content: 'Checking out the new lab equipment at Bayero University. (Expired story test)',
+        backgroundColor: '#101E2E',
+        textColor: '#FFFFFF',
+        fontStyle: 'normal',
+        visibility: StatusVisibility.EVERYONE,
+        expiresAt: hourAgo(4),
+        createdAt: hourAgo(28),
+        updatedAt: hourAgo(28),
+        isExpired: true,
+        viewsCount: 12,
+        reactionsCount: 4,
+        user: this.getUserStatusSummary(aminaId),
+      },
+    ];
+
+    for (const status of statusesToSeed) {
+      this.statuses.set(status.id, status);
+      if (!this.userStatuses.has(status.userId)) {
+        this.userStatuses.set(status.userId, new Set());
+      }
+      this.userStatuses.get(status.userId)!.add(status.id);
+    }
+
+    // Seed sample views
+    this.recordStatusView('status_demo_admin_001', aminaId);
+    this.recordStatusView('status_demo_amina_001', adminId);
+    this.recordStatusView('status_demo_amina_001', modId);
+
+    // Seed sample reactions
+    this.addStatusReaction('status_demo_amina_001', adminId, '❤️');
+    this.addStatusReaction('status_demo_admin_001', aminaId, '🔥');
+  }
+
+  /**
+   * Clears in-memory data (useful for test isolation)
+   */
+  public resetForTesting(): void {
+    this.accounts.clear();
+    this.profiles.clear();
+    this.sessions.clear();
+    this.accountSettings.clear();
+    this.deactivations.clear();
+    this.deletionRequests.clear();
+    this.relationships.clear();
+    this.pairToRelationshipId.clear();
+    this.blocks.clear();
+    this.reports.clear();
+    this.conversations.clear();
+    this.directKeyToConversationId.clear();
+    this.conversationMembers.clear();
+    this.messages.clear();
+    this.conversationMessages.clear();
+    this.idempotencyMap.clear();
+    this.attachments.clear();
+    this.messageAttachments.clear();
+    this.messageReactions.clear();
+    this.notifications.clear();
+    this.userNotifications.clear();
+    this.notificationPreferences.clear();
+    this.deviceTokens.clear();
+    this.userDeviceTokens.clear();
+    this.callSessions.clear();
+    this.callParticipants.clear();
+    this.userCalls.clear();
+    this.statuses.clear();
+    this.userStatuses.clear();
+    this.statusViews.clear();
+    this.statusViewsByStatus.clear();
+    this.statusReactions.clear();
+    this.statusReactionsByStatus.clear();
+    this.phoneToId.clear();
+    this.handleToId.clear();
+    this.emailToId.clear();
+    this.seedInitialAccounts();
+  }
+}
+
+

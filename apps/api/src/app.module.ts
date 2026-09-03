@@ -1,0 +1,25 @@
+import { HealthModule } from './modules/health/health.module.ts';
+import { AuthModule } from './modules/auth/auth.module.ts';
+import { UsersModule } from './modules/users/users.module.ts';
+import { ContactsModule } from './modules/contacts/contacts.module.ts';
+import { ConversationsModule } from './modules/conversations/conversations.module.ts';
+import { MessagesModule } from './modules/messages/messages.module.ts';
+import { RealtimeModule } from './modules/realtime/realtime.module.ts';
+import { NotificationsModule } from './modules/notifications/notifications.module.ts';
+import { CallsModule } from './modules/calls/calls.module.ts';
+import { StatusModule } from './modules/status/status.module.ts';
+
+export class AppModule {
+  public static readonly imports = [
+    HealthModule,
+    AuthModule,
+    UsersModule,
+    ContactsModule,
+    ConversationsModule,
+    MessagesModule,
+    RealtimeModule,
+    NotificationsModule,
+    CallsModule,
+    StatusModule,
+  ];
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ArewaLink 2.0",
+  "description": "A modern communication and messaging platform designed with Northern Nigerian / Arewa identity and global UX standards.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

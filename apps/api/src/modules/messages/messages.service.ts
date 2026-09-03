@@ -1,0 +1,356 @@
+import { AuthStore } from '../auth/auth.store.ts';
+import { RealtimeService } from '../realtime/realtime.service.ts';
+import { NotificationsService } from '../notifications/notifications.service.ts';
+import {
+  Message,
+  SendMessageDTO,
+  EditMessageDTO,
+  DeleteMessageDTO,
+  ReactMessageDTO,
+  ForwardMessageDTO,
+  MessageDetailsResponse,
+  MessageReaction,
+  PaginatedMessagesResult,
+  RealtimeSyncResponsePayload,
+  RealtimeMessageStatusUpdateEvent,
+  RealtimeMessageBatchStatusUpdateEvent,
+} from '../../../../../packages/shared-types/src/index.ts';
+
+export class MessagesService {
+  constructor(
+    private store: AuthStore = AuthStore.getInstance(),
+    private realtime: RealtimeService = RealtimeService.getInstance()
+  ) {}
+
+  /**
+   * Sends a message in a conversation with server-side validation, blocking check,
+   * idempotency, and immediate realtime broadcast to participants.
+   */
+  public sendMessage(
+    conversationId: string,
+    senderId: string,
+    dto: SendMessageDTO
+  ): { success: boolean; message?: Message; error?: string; statusCode?: number; deduplicated?: boolean } {
+    const result = this.store.sendMessage(conversationId, senderId, dto);
+
+    // If message successfully created (and not deduplicated old submission), broadcast via Realtime
+    if (result.success && result.message && !result.deduplicated) {
+      this.realtime.broadcastMessage(conversationId, result.message);
+
+      // Step 11: Dispatch notifications to conversation participants
+      try {
+        const senderProfile = this.store.findProfileByUserId(senderId);
+        const senderName = senderProfile?.fullName || 'Someone';
+        const members = this.store.getActiveConversationMembers(conversationId);
+        const notifService = NotificationsService.getInstance();
+        const snippet = result.message.content || 'Sent an attachment';
+
+        for (const m of members) {
+          if (m.userId !== senderId) {
+            notifService.notifyNewMessage(
+              conversationId,
+              senderId,
+              senderName,
+              m.userId,
+              snippet,
+              !!result.message.replyToId
+            ).catch(() => {});
+          }
+        }
+      } catch (err) {
+        // Non-blocking notification dispatch
+      }
+    }
+
+    return result;
+  }
+
+  /**
+   * Retrieves messages with cursor-based pagination
+   */
+  public getConversationMessages(
+    conversationId: string,
+    callerId: string,
+    cursor?: string,
+    limit?: number
+  ): { success: boolean; data?: PaginatedMessagesResult; error?: string; statusCode?: number } {
+    return this.store.getConversationMessages(conversationId, callerId, cursor, limit);
+  }
+
+  /**
+   * Acknowledges delivery receipt for recipient
+   * Transitions SENT -> DELIVERED, and emits realtime status update
+   */
+  public acknowledgeDelivery(
+    conversationId: string,
+    recipientId: string,
+    messageIds: string[]
+  ): { success: boolean; updatedMessageIds: string[]; error?: string; statusCode?: number } {
+    const result = this.store.acknowledgeDelivery(conversationId, recipientId, messageIds);
+
+    if (result.success && result.updatedMessageIds.length > 0) {
+      const now = new Date().toISOString();
+      const roomId = `conversation:${conversationId}`;
+
+      for (const msgId of result.updatedMessageIds) {
+        const event: RealtimeMessageStatusUpdateEvent = {
+          messageId: msgId,
+          conversationId,
+          status: 'delivered',
+          userId: recipientId,
+          updatedAt: now,
+        };
+        this.realtime.emitToRoom(roomId, 'message:status_update', event);
+      }
+
+      const batchEvent: RealtimeMessageBatchStatusUpdateEvent = {
+        messageIds: result.updatedMessageIds,
+        conversationId,
+        status: 'delivered',
+        userId: recipientId,
+        updatedAt: now,
+      };
+      this.realtime.emitToRoom(roomId, 'message:batch_status_update', batchEvent);
+    }
+
+    return result;
+  }
+
+  /**
+   * Marks conversation messages as read
+   * Transitions SENT/DELIVERED -> READ, updates read position, and emits realtime events
+   */
+  public markConversationAsRead(
+    conversationId: string,
+    callerId: string,
+    upToMessageId?: string
+  ): {
+    success: boolean;
+    readMessageIds: string[];
+    unreadCount: number;
+    lastReadMessageId?: string;
+    error?: string;
+    statusCode?: number;
+  } {
+    const result = this.store.markConversationAsRead(conversationId, callerId, upToMessageId);
+
+    if (result.success && result.readMessageIds.length > 0) {
+      const now = new Date().toISOString();
+      const roomId = `conversation:${conversationId}`;
+
+      for (const msgId of result.readMessageIds) {
+        const event: RealtimeMessageStatusUpdateEvent = {
+          messageId: msgId,
+          conversationId,
+          status: 'read',
+          userId: callerId,
+          updatedAt: now,
+        };
+        this.realtime.emitToRoom(roomId, 'message:status_update', event);
+      }
+
+      const batchEvent: RealtimeMessageBatchStatusUpdateEvent = {
+        messageIds: result.readMessageIds,
+        conversationId,
+        status: 'read',
+        userId: callerId,
+        updatedAt: now,
+      };
+      this.realtime.emitToRoom(roomId, 'message:batch_status_update', batchEvent);
+
+      this.realtime.emitToRoom(roomId, 'conversation:read', {
+        conversationId,
+        userId: callerId,
+        lastReadMessageId: result.lastReadMessageId,
+        unreadCount: result.unreadCount,
+      });
+    }
+
+    return result;
+  }
+
+  /**
+   * Synchronizes missed messages and delivery updates upon reconnection
+   */
+  public syncConversation(
+    conversationId: string,
+    callerId: string,
+    since?: string
+  ): {
+    success: boolean;
+    data?: RealtimeSyncResponsePayload;
+    error?: string;
+    statusCode?: number;
+  } {
+    const result = this.store.syncConversation(conversationId, callerId, since);
+
+    if (!result.success || !result.messages) {
+      return {
+        success: false,
+        error: result.error || 'Failed to synchronize conversation',
+        statusCode: result.statusCode || 400,
+      };
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: {
+        conversationId,
+        messages: result.messages,
+        statusUpdates: result.statusUpdates || [],
+        unreadCount: result.unreadCount || 0,
+        lastReadMessageId: result.lastReadMessageId,
+      },
+    };
+  }
+
+  /**
+   * Edits message content with realtime broadcast
+   */
+  public editMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    dto: EditMessageDTO
+  ): { success: boolean; message?: Message; error?: string; statusCode?: number } {
+    const result = this.store.editMessage(conversationId, messageId, userId, dto);
+    if (result.success && result.message) {
+      this.realtime.broadcastMessageUpdated(conversationId, result.message);
+    }
+    return result;
+  }
+
+  /**
+   * Deletes a message for self or everyone with realtime broadcast
+   */
+  public deleteMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    deleteFor: 'self' | 'everyone'
+  ): { success: boolean; isDeletedForEveryone?: boolean; message?: Message; error?: string; statusCode?: number } {
+    const result = this.store.deleteMessage(conversationId, messageId, userId, deleteFor);
+    if (result.success && result.message) {
+      this.realtime.broadcastMessageDeleted(
+        conversationId,
+        messageId,
+        result.isDeletedForEveryone || false,
+        userId,
+        result.message.deletedAt || new Date().toISOString(),
+        result.message.deletedFor
+      );
+    }
+    return result;
+  }
+
+  /**
+   * Reacts or toggles emoji reaction with realtime broadcast
+   */
+  public reactToMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    dto: ReactMessageDTO
+  ): {
+    success: boolean;
+    action?: 'added' | 'removed' | 'updated';
+    emoji?: string;
+    reactions?: MessageReaction[];
+    message?: Message;
+    error?: string;
+    statusCode?: number;
+  } {
+    const result = this.store.reactToMessage(conversationId, messageId, userId, dto.emoji);
+    if (result.success && result.reactions) {
+      this.realtime.broadcastMessageReaction(
+        conversationId,
+        messageId,
+        userId,
+        dto.emoji,
+        result.action || 'added',
+        result.reactions
+      );
+
+      // Step 11: Notify message author if a new reaction was added
+      if (result.action === 'added') {
+        try {
+          const targetMsg = this.store.getMessageById(messageId);
+          if (targetMsg && targetMsg.senderId !== userId) {
+            const reactorProfile = this.store.findProfileByUserId(userId);
+            const reactorName = reactorProfile?.fullName || 'Someone';
+            NotificationsService.getInstance().notifyMessageReaction(
+              conversationId,
+              userId,
+              reactorName,
+              targetMsg.senderId,
+              dto.emoji,
+              targetMsg.content
+            ).catch(() => {});
+          }
+        } catch (err) {
+          // Non-blocking notification dispatch
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Removes emoji reaction with realtime broadcast
+   */
+  public removeReaction(
+    conversationId: string,
+    messageId: string,
+    userId: string,
+    emoji?: string
+  ): { success: boolean; reactions?: MessageReaction[]; message?: Message; error?: string; statusCode?: number } {
+    const result = this.store.removeReaction(conversationId, messageId, userId, emoji);
+    if (result.success && result.reactions) {
+      this.realtime.broadcastMessageReaction(
+        conversationId,
+        messageId,
+        userId,
+        emoji || '',
+        'removed',
+        result.reactions
+      );
+    }
+    return result;
+  }
+
+  /**
+   * Forwards a message to multiple target conversations with realtime delivery
+   */
+  public forwardMessage(
+    sourceConversationId: string,
+    messageId: string,
+    userId: string,
+    dto: ForwardMessageDTO
+  ): { success: boolean; forwardedMessages?: Message[]; error?: string; statusCode?: number } {
+    const result = this.store.forwardMessage(sourceConversationId, messageId, dto.targetConversationIds, userId);
+    if (result.success && result.forwardedMessages) {
+      for (const fwdMsg of result.forwardedMessages) {
+        this.realtime.broadcastMessage(fwdMsg.conversationId, fwdMsg);
+      }
+      this.realtime.broadcastMessageForwarded(
+        sourceConversationId,
+        dto.targetConversationIds,
+        result.forwardedMessages.map((m) => m.id),
+        userId
+      );
+    }
+    return result;
+  }
+
+  /**
+   * Retrieves message delivery/read recipient breakdown
+   */
+  public getMessageDetails(
+    conversationId: string,
+    messageId: string,
+    userId: string
+  ): { success: boolean; data?: MessageDetailsResponse; error?: string; statusCode?: number } {
+    return this.store.getMessageDetails(conversationId, messageId, userId);
+  }
+}
