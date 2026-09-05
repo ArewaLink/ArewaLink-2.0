@@ -1,0 +1,424 @@
+import { AuthStore } from '../auth/auth.store.ts';
+import { RealtimeService } from '../realtime/realtime.service.ts';
+import { PushDeliveryService } from './push-delivery.service.ts';
+import {
+  Notification,
+  NotificationType,
+  NotificationCategory,
+  NotificationPriority,
+  NotificationPreferences,
+  DeviceToken,
+  RegisterDeviceTokenDTO,
+  UpdateNotificationPreferencesDTO,
+  GetNotificationsQueryDTO,
+  PaginatedNotificationsResult,
+} from '../../../../../packages/shared-types/src/index.ts';
+
+export interface DispatchNotificationDTO {
+  recipientId: string;
+  actorId?: string;
+  type: NotificationType;
+  category: NotificationCategory;
+  priority?: NotificationPriority;
+  title: string;
+  body: string;
+  metadata?: Record<string, any>;
+  targetEntityReference?: {
+    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call';
+    entityId: string;
+  };
+  expiresAt?: string;
+}
+
+/**
+ * Notifications Engine & Delivery Service (Step 11)
+ * Coordinates persistent alerts, real-time socket events, push notification abstractions,
+ * quiet hours, privacy-aware message previews, and device token lifecycle.
+ */
+export class NotificationsService {
+  private static instance: NotificationsService;
+  private store: AuthStore;
+  private realtime: RealtimeService;
+  private pushDelivery: PushDeliveryService;
+
+  constructor(
+    store?: AuthStore,
+    realtime?: RealtimeService,
+    pushDelivery?: PushDeliveryService
+  ) {
+    this.store = store || AuthStore.getInstance();
+    this.realtime = realtime || RealtimeService.getInstance();
+    this.pushDelivery = pushDelivery || PushDeliveryService.getInstance();
+  }
+
+  public static getInstance(): NotificationsService {
+    if (!NotificationsService.instance) {
+      NotificationsService.instance = new NotificationsService();
+    }
+    return NotificationsService.instance;
+  }
+
+  /**
+   * Retrieves paginated notifications for a recipient
+   */
+  public getNotifications(
+    userId: string,
+    query?: GetNotificationsQueryDTO
+  ): PaginatedNotificationsResult {
+    return this.store.getNotifications(userId, query);
+  }
+
+  /**
+   * Retrieves server-authoritative unread notification count
+   */
+  public getUnreadCount(userId: string): number {
+    return this.store.getUnreadNotificationCount(userId);
+  }
+
+  /**
+   * Marks a single notification as read and emits realtime synchronization
+   */
+  public markAsRead(
+    userId: string,
+    notificationId: string
+  ): {
+    success: boolean;
+    unreadCount: number;
+    notification?: Notification;
+    error?: string;
+    statusCode?: number;
+  } {
+    const result = this.store.markNotificationAsRead(userId, notificationId);
+    if (result.success) {
+      const now = new Date().toISOString();
+      this.realtime.emitToUser(userId, 'notification:read', {
+        notificationId,
+        unreadCount: result.unreadCount,
+        userId,
+        readAt: now,
+      });
+      this.realtime.emitToUser(userId, 'notification:unread-count', {
+        userId,
+        unreadCount: result.unreadCount,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Marks all notifications (optionally filtered by category) as read
+   */
+  public markAllAsRead(
+    userId: string,
+    category?: NotificationCategory
+  ): { success: boolean; readCount: number; unreadCount: number } {
+    const result = this.store.markAllNotificationsAsRead(userId, category);
+    if (result.success) {
+      const now = new Date().toISOString();
+      this.realtime.emitToUser(userId, 'notification:read', {
+        allRead: true,
+        category,
+        unreadCount: result.unreadCount,
+        userId,
+        readAt: now,
+      });
+      this.realtime.emitToUser(userId, 'notification:unread-count', {
+        userId,
+        unreadCount: result.unreadCount,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Deletes a notification belonging to the recipient
+   */
+  public deleteNotification(
+    userId: string,
+    notificationId: string
+  ): { success: boolean; unreadCount: number; error?: string; statusCode?: number } {
+    const result = this.store.deleteNotification(userId, notificationId);
+    if (result.success) {
+      this.realtime.emitToUser(userId, 'notification:unread-count', {
+        userId,
+        unreadCount: result.unreadCount,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Retrieves user notification preferences
+   */
+  public getPreferences(userId: string): NotificationPreferences {
+    return this.store.getNotificationPreferences(userId);
+  }
+
+  /**
+   * Updates user notification preferences
+   */
+  public updatePreferences(
+    userId: string,
+    updates: UpdateNotificationPreferencesDTO
+  ): NotificationPreferences {
+    return this.store.updateNotificationPreferences(userId, updates);
+  }
+
+  /**
+   * Registers a device push token
+   */
+  public registerDeviceToken(
+    userId: string,
+    dto: RegisterDeviceTokenDTO
+  ): DeviceToken {
+    return this.store.registerDeviceToken(userId, dto);
+  }
+
+  /**
+   * Unregisters a device push token
+   */
+  public unregisterDeviceToken(
+    userId: string,
+    tokenId: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    return this.store.unregisterDeviceToken(userId, tokenId);
+  }
+
+  /**
+   * Retrieves active device push tokens for a user
+   */
+  public getUserDeviceTokens(userId: string): DeviceToken[] {
+    return this.store.getUserActiveDeviceTokens(userId);
+  }
+
+  /**
+   * Dispatches a notification: stores in database, emits realtime socket event,
+   * and triggers sanitized push delivery if eligible.
+   */
+  public async dispatchNotification(
+    params: DispatchNotificationDTO
+  ): Promise<{
+    notification: Notification;
+    suppressedPush: boolean;
+    suppressedInApp: boolean;
+    suppressedByPreferences: boolean;
+  }> {
+    const creationResult = this.store.createNotification(params);
+    const { notification, suppressedPush, suppressedInApp, suppressedByPreferences } = creationResult;
+
+    if (!suppressedByPreferences) {
+      const unreadCount = this.store.getUnreadNotificationCount(params.recipientId);
+
+      // 1. Emit realtime socket notification event to user
+      this.realtime.emitToUser(params.recipientId, 'notification:new', {
+        notification,
+        unreadCount,
+      });
+
+      this.realtime.emitToUser(params.recipientId, 'notification:unread-count', {
+        userId: params.recipientId,
+        unreadCount,
+      });
+
+      // 2. Deliver push notification if not suppressed by quiet hours
+      if (!suppressedPush) {
+        const activeTokens = this.store.getUserActiveDeviceTokens(params.recipientId);
+        if (activeTokens.length > 0) {
+          await this.pushDelivery.deliverPushNotification(activeTokens, notification);
+        }
+      }
+    }
+
+    return creationResult;
+  }
+
+  /**
+   * Checks whether quiet hours is currently active for the given preferences.
+   */
+  public isQuietHoursActive(prefs: NotificationPreferences, now: Date = new Date()): boolean {
+    if (!prefs.quietHoursEnabled) return false;
+    if (!prefs.quietHoursStart || !prefs.quietHoursEnd) return false;
+
+    try {
+      const [startH, startM] = prefs.quietHoursStart.split(':').map(Number);
+      const [endH, endM] = prefs.quietHoursEnd.split(':').map(Number);
+
+      const currentH = now.getHours();
+      const currentM = now.getMinutes();
+      const currentVal = currentH * 60 + currentM;
+      const startVal = startH * 60 + startM;
+      const endVal = endH * 60 + endM;
+
+      if (startVal < endVal) {
+        return currentVal >= startVal && currentVal < endVal;
+      } else {
+        return currentVal >= startVal || currentVal < endVal;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Helper: Dispatches new message notification to a recipient
+   */
+  public async notifyNewMessage(
+    conversationId: string,
+    senderId: string,
+    senderName: string,
+    recipientId: string,
+    messageContent: string,
+    isReply?: boolean
+  ): Promise<Notification | null> {
+    if (senderId === recipientId) return null;
+
+    const result = await this.dispatchNotification({
+      recipientId,
+      actorId: senderId,
+      type: isReply ? NotificationType.REPLY : NotificationType.MESSAGE,
+      category: NotificationCategory.MESSAGE,
+      priority: NotificationPriority.NORMAL,
+      title: isReply ? `${senderName} replied to your message` : senderName,
+      body: messageContent,
+      metadata: {
+        conversationId,
+        actorName: senderName,
+        deepLink: `/chats/${conversationId}`,
+      },
+      targetEntityReference: {
+        entityType: 'conversation',
+        entityId: conversationId,
+      },
+    });
+    return result.notification;
+  }
+
+  /**
+   * Helper: Dispatches message reaction notification
+   */
+  public async notifyMessageReaction(
+    conversationId: string,
+    actorId: string,
+    actorName: string,
+    recipientId: string,
+    emoji: string,
+    messageSnippet?: string
+  ): Promise<Notification | null> {
+    if (actorId === recipientId) return null;
+
+    const result = await this.dispatchNotification({
+      recipientId,
+      actorId,
+      type: NotificationType.REACTION,
+      category: NotificationCategory.MESSAGE,
+      priority: NotificationPriority.LOW,
+      title: `${actorName} reacted to your message`,
+      body: `${actorName} reacted with ${emoji}${messageSnippet ? `: "${messageSnippet.substring(0, 40)}..."` : ''}`,
+      metadata: {
+        conversationId,
+        actorName,
+        emoji,
+        deepLink: `/chats/${conversationId}`,
+      },
+      targetEntityReference: {
+        entityType: 'conversation',
+        entityId: conversationId,
+      },
+    });
+    return result.notification;
+  }
+
+  /**
+   * Helper: Dispatches connection request notification
+   */
+  public async notifyConnectionRequest(
+    requesterId: string,
+    requesterName: string,
+    requesterHandle: string,
+    addresseeId: string
+  ): Promise<Notification | null> {
+    if (requesterId === addresseeId) return null;
+
+    const result = await this.dispatchNotification({
+      recipientId: addresseeId,
+      actorId: requesterId,
+      type: NotificationType.CONNECTION_REQUEST,
+      category: NotificationCategory.CONNECTION,
+      priority: NotificationPriority.HIGH,
+      title: 'New Connection Request',
+      body: `${requesterName} (@${requesterHandle}) wants to connect with you on ArewaLink.`,
+      metadata: {
+        actorName: requesterName,
+        actorHandle: requesterHandle,
+        deepLink: '/contacts',
+      },
+      targetEntityReference: {
+        entityType: 'user',
+        entityId: requesterId,
+      },
+    });
+    return result.notification;
+  }
+
+  /**
+   * Helper: Dispatches connection accepted notification
+   */
+  public async notifyConnectionAccepted(
+    accepterId: string,
+    accepterName: string,
+    accepterHandle: string,
+    requesterId: string
+  ): Promise<Notification | null> {
+    if (accepterId === requesterId) return null;
+
+    const result = await this.dispatchNotification({
+      recipientId: requesterId,
+      actorId: accepterId,
+      type: NotificationType.CONNECTION_ACCEPTED,
+      category: NotificationCategory.CONNECTION,
+      priority: NotificationPriority.NORMAL,
+      title: 'Connection Accepted',
+      body: `${accepterName} (@${accepterHandle}) accepted your connection request.`,
+      metadata: {
+        actorName: accepterName,
+        actorHandle: accepterHandle,
+        deepLink: `/contacts`,
+      },
+      targetEntityReference: {
+        entityType: 'user',
+        entityId: accepterId,
+      },
+    });
+    return result.notification;
+  }
+
+  /**
+   * Helper: Dispatches critical security alert for new logins
+   */
+  public async notifySecurityLogin(
+    userId: string,
+    deviceInfo: string,
+    ipAddress?: string,
+    location?: string
+  ): Promise<Notification | null> {
+    const result = await this.dispatchNotification({
+      recipientId: userId,
+      type: NotificationType.SECURITY_NEW_LOGIN,
+      category: NotificationCategory.SECURITY,
+      priority: NotificationPriority.CRITICAL, // Always critical
+      title: 'Security Alert: New Sign-In Detected',
+      body: `A new session was authenticated for your account from ${deviceInfo}${location ? ` near ${location}` : ''}.`,
+      metadata: {
+        deviceInfo,
+        ipAddress: ipAddress || 'Unknown',
+        location: location || 'Nigeria',
+        deepLink: '/settings/sessions',
+      },
+      targetEntityReference: {
+        entityType: 'security',
+        entityId: `sec_${Date.now()}`,
+      },
+    });
+    return result.notification;
+  }
+}

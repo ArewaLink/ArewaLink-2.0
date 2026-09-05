@@ -1,0 +1,147 @@
+import { DevicePlatform } from './enums.ts';
+
+export { DevicePlatform as PushPlatform };
+
+export enum NotificationType {
+  MESSAGE = 'message',
+  REPLY = 'reply',
+  REACTION = 'reaction',
+  MENTION = 'mention',
+  GROUP_MESSAGE = 'group_message',
+  GROUP_INVITE = 'group_invite',
+  GROUP_MEMBER_JOINED = 'group_member_joined',
+  GROUP_ADMIN_PROMOTED = 'group_admin_promoted',
+  CONNECTION_REQUEST = 'connection_request',
+  CONNECTION_ACCEPTED = 'connection_accepted',
+  CALL_INCOMING = 'call_incoming',
+  CALL_MISSED = 'call_missed',
+  SECURITY_NEW_LOGIN = 'security_new_login',
+  SECURITY_PASSWORD_CHANGED = 'security_password_changed',
+  SYSTEM_ANNOUNCEMENT = 'system_announcement',
+}
+
+export enum NotificationCategory {
+  ALL = 'all',
+  MESSAGE = 'message',
+  GROUP = 'group',
+  MENTION = 'mention',
+  CONNECTION = 'connection',
+  CALL = 'call',
+  SECURITY = 'security',
+  SYSTEM = 'system',
+}
+
+export enum NotificationPriority {
+  CRITICAL = 'critical',
+  HIGH = 'high',
+  NORMAL = 'normal',
+  LOW = 'low',
+}
+
+export interface NotificationMetadata {
+  conversationId?: string;
+  messageId?: string;
+  actorName?: string;
+  actorAvatar?: string;
+  actorHandle?: string;
+  groupName?: string;
+  groupId?: string;
+  callId?: string;
+  deviceInfo?: string;
+  ipAddress?: string;
+  location?: string;
+  deepLink?: string;
+  [key: string]: any;
+}
+
+export interface Notification {
+  id: string;
+  recipientId: string;
+  actorId?: string;
+  type: NotificationType;
+  category: NotificationCategory;
+  priority: NotificationPriority;
+  title: string;
+  body: string;
+  metadata: NotificationMetadata;
+  targetEntityReference?: {
+    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call';
+    entityId: string;
+  };
+  isRead: boolean;
+  readAt?: string;
+  createdAt: string;
+  expiresAt?: string;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  messages: boolean;
+  groups: boolean;
+  calls: boolean;
+  mentions: boolean;
+  connections: boolean;
+  reactions: boolean;
+  security: boolean; // Immutable true for critical security alerts
+  sound: boolean;
+  vibration: boolean;
+  messagePreviews: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string; // "22:00"
+  quietHoursEnd: string; // "07:00"
+  quietHoursTimezone: string; // e.g. "Africa/Lagos" or "UTC"
+  updatedAt: string;
+}
+
+export interface DeviceToken {
+  id: string;
+  userId: string;
+  platform: DevicePlatform;
+  token: string;
+  deviceId?: string;
+  isActive: boolean;
+  createdAt: string;
+  lastUsedAt: string;
+}
+
+export interface RegisterDeviceTokenDTO {
+  platform: DevicePlatform;
+  token: string;
+  deviceId?: string;
+}
+
+export interface UpdateNotificationPreferencesDTO {
+  messages?: boolean;
+  groups?: boolean;
+  calls?: boolean;
+  mentions?: boolean;
+  connections?: boolean;
+  reactions?: boolean;
+  sound?: boolean;
+  vibration?: boolean;
+  messagePreviews?: boolean;
+  quietHoursEnabled?: boolean;
+  quietHoursStart?: string;
+  quietHoursEnd?: string;
+  quietHoursTimezone?: string;
+}
+
+export interface GetNotificationsQueryDTO {
+  category?: NotificationCategory;
+  unreadOnly?: boolean;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface PaginatedNotificationsResult {
+  notifications: Notification[];
+  nextCursor?: string;
+  totalUnread: number;
+  hasMore: boolean;
+}
+
+export interface MarkNotificationsReadDTO {
+  notificationIds?: string[];
+  all?: boolean;
+  category?: NotificationCategory;
+}
