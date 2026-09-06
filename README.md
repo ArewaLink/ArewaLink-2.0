@@ -76,6 +76,7 @@ AREWALINK/
 ## 5. Documentation Suite
 For comprehensive architectural specifications, refer to the `docs/` directory:
 - [Master Specification](docs/AREWALINK_MASTER_SPEC.md)
+- [Canonical Master Roadmap](docs/AREWALINK_MASTER_ROADMAP.md)
 - [System Architecture](docs/ARCHITECTURE.md)
 - [Design System & Tokens](docs/DESIGN_SYSTEM.md)
 - [Database Specification](docs/DATABASE.md)
@@ -89,5 +90,8 @@ For comprehensive architectural specifications, refer to the `docs/` directory:
 ---
 
 ## 6. Current Step Status
-- **Current Step:** STEP 01 — Clean Foundation, Architecture & Development Environment.
-- **Status:** FOUNDATION COMPLETE.
+- **Verified Checkpoint:** `d0160b0` on `main`
+- **Current Implementation:** STEPS 01–13 — COMPLETED / VERIFIED
+- **Next Authorized Step:** STEP 14 — Global Search & Discovery
+- **Roadmap Authority:** [AREWALINK_MASTER_ROADMAP.md](docs/AREWALINK_MASTER_ROADMAP.md)
+- **Status:** STEPS 14–71 — PLANNED / NOT YET IMPLEMENTED.
