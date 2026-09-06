@@ -1,4 +1,4 @@
-import { StatusType, StatusVisibility } from './enums.ts';
+import { StatusLifecycle, StatusType, StatusVisibility } from './enums.ts';
 
 /**
  * Standard Heritage Modernism Status Background Themes
@@ -33,9 +33,12 @@ export interface Status {
   textColor?: string;
   fontStyle?: string;
   visibility: StatusVisibility;
+  lifecycle: StatusLifecycle;
   allowedUserIds?: string[];
   excludedUserIds?: string[];
   expiresAt: string;
+  publishedAt?: string;
+  deletedAt?: string;
   createdAt: string;
   updatedAt: string;
   isExpired: boolean;

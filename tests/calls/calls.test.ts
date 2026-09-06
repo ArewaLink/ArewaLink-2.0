@@ -182,6 +182,16 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       return { name, passed: false, error: 'State machine failure: allowed resurrecting ended call session' };
     }
 
+    // A supplied conversation must authorize both call participants.
+    const unauthorizedConversationCall = await callsService.initiateCall(aminaId, {
+      recipientId: zainabId,
+      conversationId: call1.conversationId,
+      type: CallType.AUDIO,
+    });
+    if (unauthorizedConversationCall.success) {
+      return { name, passed: false, error: 'Call initiation allowed a recipient outside the conversation' };
+    }
+
     // =========================================================================
     // 7. CALL CANCELLATION & MISSED CALL NOTIFICATION
     // =========================================================================
@@ -206,6 +216,12 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     );
     if (!missedNotif) {
       return { name, passed: false, error: 'Expected Missed Call notification generated for recipient on caller cancel' };
+    }
+
+    const notificationCountAfterCancel = zainabNotifs.notifications.length;
+    const duplicateCancelRes = await callsService.endCall(aminaId, cancelCallRes.call.id, CallEndReason.CANCELLED);
+    if (duplicateCancelRes.success || notifService.getNotifications(zainabId).notifications.length !== notificationCountAfterCancel) {
+      return { name, passed: false, error: 'Duplicate cancellation was not idempotent' };
     }
 
     // =========================================================================

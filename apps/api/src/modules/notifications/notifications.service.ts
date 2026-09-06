@@ -24,7 +24,7 @@ export interface DispatchNotificationDTO {
   body: string;
   metadata?: Record<string, any>;
   targetEntityReference?: {
-    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call';
+    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call' | 'status';
     entityId: string;
   };
   expiresAt?: string;

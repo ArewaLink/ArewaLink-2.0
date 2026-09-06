@@ -26,6 +26,7 @@ import { testGroupConversationsFoundation } from '../conversations/groups.test.t
 import { testAdvancedMessageInteractions } from '../conversations/advanced-interactions.test.ts';
 import { testNotificationsFoundation } from '../notifications/notifications.test.ts';
 import { testVoiceAndVideoCallingFoundation } from '../calls/calls.test.ts';
+import { testStatusFoundation } from '../status/status.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -61,6 +62,7 @@ async function runAllTests() {
     await testAdvancedMessageInteractions(),
     await testNotificationsFoundation(),
     await testVoiceAndVideoCallingFoundation(),
+    await testStatusFoundation(),
   ];
 
   let passedCount = 0;

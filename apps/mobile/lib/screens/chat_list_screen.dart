@@ -4,6 +4,7 @@ import 'direct_chat_screen.dart';
 import 'group_chat_screen.dart';
 import 'group_info_screen.dart';
 import 'contacts_screen.dart';
+import 'status_screen.dart';
 
 class MobileConversationItem {
   final String id;
@@ -127,6 +128,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.auto_awesome_outlined, color: ArewaColors.accent500),
+            tooltip: 'Open Status',
+            onPressed: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const StatusScreen()));
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.person_search_outlined, color: ArewaColors.accent500),
             tooltip: 'Find Contacts',

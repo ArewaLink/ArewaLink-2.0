@@ -296,6 +296,10 @@ export class CallsService {
         reason: CallEndReason.CANCELLED,
       });
 
+      if (!cancelRes.success || !cancelRes.call) {
+        return cancelRes;
+      }
+
       // Stop ringing on all recipient devices
       this.realtime.emitToUser(call.recipientId, 'call:handled_on_other_device', {
         callId,

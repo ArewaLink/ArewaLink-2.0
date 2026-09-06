@@ -10,6 +10,7 @@ import {
   ReplyStatusDTO,
   Conversation,
   Message,
+  UserRole,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { StatusService } from './status.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -387,6 +388,15 @@ export class StatusController {
     const auth = AuthGuard.authenticate(authHeader);
     if (!auth.authenticated || !auth.user) {
       return auth.error!;
+    }
+
+    if (auth.user.role !== UserRole.ADMIN && auth.user.role !== UserRole.SUPER_ADMIN) {
+      return {
+        success: false,
+        statusCode: 403,
+        error: { code: 'FORBIDDEN', message: 'Only administrators can sweep expired statuses' },
+        meta: this.createMeta(),
+      };
     }
 
     const result = this.statusService.sweepExpiredStatuses();

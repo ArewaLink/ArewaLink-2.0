@@ -43,6 +43,26 @@ export enum PrivacyVisibility {
   NOBODY = 'nobody',
 }
 
+export enum StatusType {
+  TEXT = 'text',
+  IMAGE = 'image',
+  VIDEO = 'video',
+}
+
+export enum StatusVisibility {
+  EVERYONE = 'everyone',
+  MY_CONNECTIONS = 'my_connections',
+  CUSTOM = 'custom',
+}
+
+export enum StatusLifecycle {
+  DRAFT = 'draft',
+  PUBLISHED = 'published',
+  ACTIVE = 'active',
+  EXPIRED = 'expired',
+  DELETED = 'deleted',
+}
+
 export enum ConversationType {
   DIRECT = 'direct',
   GROUP = 'group',

@@ -68,6 +68,14 @@ import {
   CallEndReason,
   CallHistoryItem,
   CallHistoryQueryDTO,
+  Status,
+  StatusView,
+  StatusReaction,
+  StatusFeedResponse,
+  CreateStatusDTO,
+  StatusType,
+  StatusVisibility,
+  StatusLifecycle,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -128,6 +136,11 @@ export class AuthStore {
   private callSessions: Map<string, CallSession> = new Map(); // key: callId -> CallSession
   private callParticipants: Map<string, Map<string, CallParticipant>> = new Map(); // key: callId -> Map(userId -> CallParticipant)
   private userCalls: Map<string, Set<string>> = new Map(); // key: userId -> Set<callId>
+
+  // Step 13 Repositories: Ephemeral Status / Stories
+  private statuses: Map<string, Status> = new Map();
+  private statusViews: Map<string, StatusView[]> = new Map();
+  private statusReactions: Map<string, StatusReaction[]> = new Map();
 
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
@@ -4168,6 +4181,182 @@ export class AuthStore {
   }
 
   // ============================================================================
+  // ============================================================================
+  // Step 13 Methods: Ephemeral Status / Stories
+  // ============================================================================
+
+  public createStatus(userId: string, dto: CreateStatusDTO): { success: boolean; status?: Status; error?: string; statusCode?: number } {
+    const account = this.accounts.get(userId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'User account is not active', statusCode: 403 };
+    const content = dto.content?.trim();
+    if (dto.type === StatusType.TEXT && !content) return { success: false, error: 'Text status content is required', statusCode: 400 };
+    if (dto.type !== StatusType.TEXT && !dto.mediaId) return { success: false, error: 'Media status requires a media reference', statusCode: 400 };
+    if (content && content.length > 700) return { success: false, error: 'Status content exceeds 700 characters', statusCode: 400 };
+    const attachment = dto.mediaId ? this.attachments.get(dto.mediaId) : undefined;
+    if (dto.mediaId && (!attachment || attachment.ownerId !== userId || attachment.uploadStatus !== AttachmentStatus.READY)) {
+      return { success: false, error: 'Media is unavailable or not owned by this user', statusCode: 403 };
+    }
+    if (dto.type === StatusType.IMAGE && attachment && attachment.mediaCategory !== MediaCategory.IMAGE) return { success: false, error: 'Image status requires an image attachment', statusCode: 400 };
+    if (dto.type === StatusType.VIDEO && attachment && attachment.mediaCategory !== MediaCategory.VIDEO) return { success: false, error: 'Video status requires a video attachment', statusCode: 400 };
+
+    const now = new Date().toISOString();
+    const status: Status = {
+      id: `status_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      userId,
+      type: dto.type,
+      content,
+      mediaId: dto.mediaId,
+      mediaUrl: attachment?.secureUrl || dto.mediaUrl,
+      mediaMimeType: attachment?.mimeType || dto.mediaMimeType,
+      mediaThumbnailUrl: attachment?.thumbnailUrl || dto.mediaThumbnailUrl,
+      mediaDuration: attachment?.durationSeconds || dto.mediaDuration,
+      backgroundColor: dto.backgroundColor,
+      textColor: dto.textColor,
+      fontStyle: dto.fontStyle,
+      visibility: dto.visibility || StatusVisibility.MY_CONNECTIONS,
+      allowedUserIds: dto.allowedUserIds ? [...new Set(dto.allowedUserIds)] : undefined,
+      excludedUserIds: dto.excludedUserIds ? [...new Set(dto.excludedUserIds)] : undefined,
+      lifecycle: StatusLifecycle.ACTIVE,
+      publishedAt: now,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      createdAt: now,
+      updatedAt: now,
+      isExpired: false,
+      viewsCount: 0,
+      reactionsCount: 0,
+      user: this.toStatusUserSummary(userId),
+    };
+    this.statuses.set(status.id, status);
+    this.statusViews.set(status.id, []);
+    this.statusReactions.set(status.id, []);
+    return { success: true, status: { ...status }, statusCode: 201 };
+  }
+
+  public getStatusById(statusId: string, viewerId: string): { success: boolean; status?: Status; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) return { success: false, error: 'Status not found', statusCode: 404 };
+    if (this.refreshStatusExpiry(status)) return { success: false, error: 'Status has expired', statusCode: 410 };
+    if (status.lifecycle !== StatusLifecycle.ACTIVE) return { success: false, error: 'Status is unavailable', statusCode: 410 };
+    if (!this.canViewStatus(status, viewerId)) return { success: false, error: 'Not authorized to view this status', statusCode: 403 };
+    return { success: true, status: this.decorateStatus(status, viewerId) };
+  }
+
+  public getStatusFeed(viewerId: string): { success: boolean; feed: StatusFeedResponse; statusCode?: number } {
+    this.expireStatuses();
+    const grouped = new Map<string, Status[]>();
+    for (const status of this.statuses.values()) {
+      if (status.lifecycle !== StatusLifecycle.ACTIVE || !this.canViewStatus(status, viewerId)) continue;
+      const list = grouped.get(status.userId) || [];
+      list.push(this.decorateStatus(status, viewerId));
+      grouped.set(status.userId, list);
+    }
+    const groups = [...grouped.entries()].map(([userId, statuses]) => ({
+      user: this.toStatusUserSummary(userId),
+      statuses: statuses.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      hasUnseen: statuses.some((status) => !status.hasViewed),
+      lastUpdatedAt: statuses[0]?.createdAt || '',
+    })).sort((a, b) => b.lastUpdatedAt.localeCompare(a.lastUpdatedAt));
+    const myStatus = groups.find((group) => group.user.id === viewerId);
+    const otherGroups = groups.filter((group) => group.user.id !== viewerId);
+    return { success: true, feed: { myStatus, recentUpdates: otherGroups.filter((group) => group.hasUnseen), viewedUpdates: otherGroups.filter((group) => !group.hasUnseen), totalActiveCount: groups.reduce((total, group) => total + group.statuses.length, 0) }, statusCode: 200 };
+  }
+
+  public recordStatusView(statusId: string, viewerId: string): { success: boolean; view?: StatusView; isNewView: boolean; viewsCount?: number; error?: string; statusCode?: number } {
+    const access = this.getStatusById(statusId, viewerId);
+    if (!access.success || !access.status) return { success: false, isNewView: false, error: access.error, statusCode: access.statusCode };
+    const views = this.statusViews.get(statusId) || [];
+    const existing = views.find((view) => view.viewerId === viewerId);
+    if (existing) return { success: true, view: { ...existing }, isNewView: false, viewsCount: views.length };
+    const now = new Date().toISOString();
+    const view: StatusView = { id: `status_view_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, statusId, viewerId, viewedAt: now, createdAt: now, viewer: this.toStatusUserSummary(viewerId) };
+    views.push(view);
+    this.statusViews.set(statusId, views);
+    return { success: true, view: { ...view }, isNewView: true, viewsCount: views.length };
+  }
+
+  public getStatusViewers(statusId: string, callerId: string): { success: boolean; views?: StatusView[]; viewsCount?: number; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) return { success: false, error: 'Status not found', statusCode: 404 };
+    if (status.userId !== callerId) return { success: false, error: 'Only the status owner can view viewers', statusCode: 403 };
+    const views = this.statusViews.get(statusId) || [];
+    return { success: true, views: views.map((view) => ({ ...view })), viewsCount: views.length };
+  }
+
+  public addStatusReaction(statusId: string, userId: string, reaction: string): { success: boolean; reactionRecord?: StatusReaction; action?: 'added' | 'updated'; reactionsCount?: number; error?: string; statusCode?: number } {
+    if (!reaction || reaction.length > 16) return { success: false, error: 'Invalid reaction', statusCode: 400 };
+    const access = this.getStatusById(statusId, userId);
+    if (!access.success) return { success: false, error: access.error, statusCode: access.statusCode };
+    const reactions = this.statusReactions.get(statusId) || [];
+    const existing = reactions.find((item) => item.userId === userId);
+    const now = new Date().toISOString();
+    if (existing) {
+      existing.reaction = reaction;
+      existing.updatedAt = now;
+      return { success: true, reactionRecord: { ...existing }, action: 'updated', reactionsCount: reactions.length };
+    }
+    const record: StatusReaction = { id: `status_reaction_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, statusId, userId, reaction, createdAt: now, updatedAt: now, user: this.toStatusUserSummary(userId) };
+    reactions.push(record);
+    this.statusReactions.set(statusId, reactions);
+    const status = this.statuses.get(statusId)!;
+    status.reactionsCount = reactions.length;
+    status.updatedAt = now;
+    return { success: true, reactionRecord: { ...record }, action: 'added', reactionsCount: reactions.length };
+  }
+
+  public removeStatusReaction(statusId: string, userId: string): { success: boolean; reactionsCount?: number; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) return { success: false, error: 'Status not found', statusCode: 404 };
+    const reactions = this.statusReactions.get(statusId) || [];
+    const remaining = reactions.filter((item) => item.userId !== userId);
+    this.statusReactions.set(statusId, remaining);
+    status.reactionsCount = remaining.length;
+    return { success: true, reactionsCount: remaining.length };
+  }
+
+  public deleteStatus(statusId: string, callerId: string): { success: boolean; error?: string; statusCode?: number } {
+    const status = this.statuses.get(statusId);
+    if (!status) return { success: false, error: 'Status not found', statusCode: 404 };
+    if (status.userId !== callerId) return { success: false, error: 'Only the status owner can delete it', statusCode: 403 };
+    status.lifecycle = StatusLifecycle.DELETED;
+    status.deletedAt = new Date().toISOString();
+    status.updatedAt = status.deletedAt;
+    return { success: true };
+  }
+
+  public expireStatuses(): { expiredCount: number; expiredIds: string[] } {
+    const expiredIds: string[] = [];
+    for (const status of this.statuses.values()) if (this.refreshStatusExpiry(status)) expiredIds.push(status.id);
+    return { expiredCount: expiredIds.length, expiredIds };
+  }
+
+  private refreshStatusExpiry(status: Status): boolean {
+    if (status.lifecycle === StatusLifecycle.ACTIVE && Date.now() >= new Date(status.expiresAt).getTime()) {
+      status.lifecycle = StatusLifecycle.EXPIRED;
+      status.isExpired = true;
+      status.updatedAt = new Date().toISOString();
+      return true;
+    }
+    return false;
+  }
+
+  private canViewStatus(status: Status, viewerId: string): boolean {
+    if (status.userId === viewerId) return true;
+    if (this.isBlockedBidirectional(status.userId, viewerId) || status.excludedUserIds?.includes(viewerId)) return false;
+    if (status.visibility === StatusVisibility.EVERYONE) return true;
+    if (status.visibility === StatusVisibility.CUSTOM) return !!status.allowedUserIds?.includes(viewerId);
+    return this.getRelationshipStatusForUser(status.userId, viewerId) === RelationshipStatus.ACCEPTED;
+  }
+
+  private decorateStatus(status: Status, viewerId: string): Status {
+    return { ...status, user: this.toStatusUserSummary(status.userId), hasViewed: (this.statusViews.get(status.id) || []).some((view) => view.viewerId === viewerId), viewerReaction: (this.statusReactions.get(status.id) || []).find((reaction) => reaction.userId === viewerId)?.reaction, viewsCount: (this.statusViews.get(status.id) || []).length, reactionsCount: (this.statusReactions.get(status.id) || []).length };
+  }
+
+  private toStatusUserSummary(userId: string) {
+    const account = this.accounts.get(userId);
+    const profile = this.profiles.get(userId);
+    return { id: userId, handle: profile?.handle || account?.handle || 'user', displayName: profile?.fullName || account?.handle || 'User', avatarUrl: profile?.avatarUrl };
+  }
+
   // Step 12 Methods: Voice & Video Calling Foundation
   // ============================================================================
 
@@ -4222,9 +4411,10 @@ export class AuthStore {
       if (!conv) {
         return { success: false, error: 'Conversation not found', statusCode: 404 };
       }
-      const isMember = this.isConversationMember(targetConvId, callerId);
-      if (!isMember) {
-        return { success: false, error: 'Caller is not a member of this conversation', statusCode: 403 };
+      const callerIsMember = this.isConversationMember(targetConvId, callerId);
+      const recipientIsMember = this.isConversationMember(targetConvId, recipientId);
+      if (!callerIsMember || !recipientIsMember) {
+        return { success: false, error: 'Both call participants must belong to this conversation', statusCode: 403 };
       }
     }
 

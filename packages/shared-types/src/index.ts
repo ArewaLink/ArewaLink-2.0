@@ -7,4 +7,5 @@ export * from './relationship.ts';
 export * from './attachment.ts';
 export * from './notification.ts';
 export * from './call.ts';
+export * from './status.ts';
 export * from './api.ts';

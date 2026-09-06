@@ -103,19 +103,19 @@ export class StatusService {
 
     // Realtime notification broadcast based on audience rules
     if (createdStatus.visibility === StatusVisibility.EVERYONE) {
-      this.realtime.emit('status:created', { status: createdStatus, creatorId: userId });
+      this.realtime.emit('status:created', { status: this.publicStatus(createdStatus), creatorId: userId });
     } else if (createdStatus.visibility === StatusVisibility.MY_CONNECTIONS) {
       const contacts = this.store.getUserContacts(userId);
       for (const contact of contacts) {
         this.realtime.emitToUser(contact.userId, 'status:created', {
-          status: createdStatus,
+          status: this.publicStatus(createdStatus),
           creatorId: userId,
         });
       }
     } else if (createdStatus.visibility === StatusVisibility.CUSTOM && createdStatus.allowedUserIds) {
       for (const targetId of createdStatus.allowedUserIds) {
         this.realtime.emitToUser(targetId, 'status:created', {
-          status: createdStatus,
+          status: this.publicStatus(createdStatus),
           creatorId: userId,
         });
       }
@@ -123,7 +123,7 @@ export class StatusService {
 
     // Always emit back to creator
     this.realtime.emitToUser(userId, 'status:created', {
-      status: createdStatus,
+      status: this.publicStatus(createdStatus),
       creatorId: userId,
     });
 
@@ -399,5 +399,12 @@ export class StatusService {
       this.realtime.emit('status:deleted', { statusId, userId: callerId });
     }
     return result;
+  }
+
+  private publicStatus(status: Status): Status {
+    const sanitized = { ...status };
+    delete sanitized.allowedUserIds;
+    delete sanitized.excludedUserIds;
+    return sanitized;
   }
 }

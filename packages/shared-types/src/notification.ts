@@ -15,6 +15,8 @@ export enum NotificationType {
   CONNECTION_ACCEPTED = 'connection_accepted',
   CALL_INCOMING = 'call_incoming',
   CALL_MISSED = 'call_missed',
+  STATUS_REACTION = 'status_reaction',
+  STATUS_REPLY = 'status_reply',
   SECURITY_NEW_LOGIN = 'security_new_login',
   SECURITY_PASSWORD_CHANGED = 'security_password_changed',
   SYSTEM_ANNOUNCEMENT = 'system_announcement',
@@ -27,6 +29,7 @@ export enum NotificationCategory {
   MENTION = 'mention',
   CONNECTION = 'connection',
   CALL = 'call',
+  STATUS = 'status',
   SECURITY = 'security',
   SYSTEM = 'system',
 }
@@ -65,7 +68,7 @@ export interface Notification {
   body: string;
   metadata: NotificationMetadata;
   targetEntityReference?: {
-    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call';
+    entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call' | 'status';
     entityId: string;
   };
   isRead: boolean;
