@@ -16,14 +16,22 @@ import {
   RealtimeMessageReactionEvent,
   RealtimeMessageForwardedEvent,
   MessageReaction,
+  PresenceHeartbeatPayload,
+  PresenceHeartbeatResult,
+  PresenceSubscriptionResult,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
+import { InMemoryPresenceRepository, PresenceRepository, PostgresPresenceRepository } from './presence.repository.ts';
 
 export interface ConnectedClient {
   socketId: string;
   userId: string;
   subscribedRooms: Set<string>;
   connectedAt: string;
+  sessionId: string;
+  deviceId: string;
+  lastActivityAt: number;
+  presenceSubscriptions: Set<string>;
 }
 
 export interface TypingState {
@@ -49,9 +57,21 @@ export class RealtimeService {
   private presenceState: Map<string, { status: PresenceStatus; lastSeenAt: string }> = new Map();
   private typingIndicators: Map<string, TypingState> = new Map(); // "convId:userId" -> TypingState
   private store: AuthStore;
+  private presenceRepository: PresenceRepository;
+  private readonly heartbeatIntervalMs = 30000;
+  private readonly staleAfterMs = 90000;
+  private readonly minimumHeartbeatIntervalMs = 5000;
+  private readonly staleSweepInterval: NodeJS.Timeout;
 
-  constructor(store?: AuthStore) {
+  constructor(store?: AuthStore, presenceRepository?: PresenceRepository) {
     this.store = store || AuthStore.getInstance();
+    this.presenceRepository = presenceRepository || (
+      process.env.PRESENCE_REPOSITORY === 'postgres'
+        ? new PostgresPresenceRepository()
+        : new InMemoryPresenceRepository()
+    );
+    this.staleSweepInterval = setInterval(() => this.expireStaleConnections(), this.heartbeatIntervalMs);
+    this.staleSweepInterval.unref?.();
   }
 
   public static getInstance(): RealtimeService {
@@ -137,11 +157,17 @@ export class RealtimeService {
     const userId = auth.user.userId;
     const now = new Date().toISOString();
 
+    if (this.clients.has(socketId)) this.handleDisconnect(socketId);
+
     const client: ConnectedClient = {
       socketId,
       userId,
+      sessionId: auth.user.sessionId,
+      deviceId: auth.user.deviceId,
       subscribedRooms: new Set([`user:${userId}`]),
       connectedAt: now,
+      lastActivityAt: Date.now(),
+      presenceSubscriptions: new Set(),
     };
 
     this.clients.set(socketId, client);
@@ -173,12 +199,12 @@ export class RealtimeService {
    * Cleans up disconnected client socket.
    * Multi-device aware: User only transitions to OFFLINE when ALL their devices disconnect.
    */
-  public handleDisconnect(socketId: string): void {
+  public handleDisconnect(socketId: string, authoritativeTimestamp?: string): void {
     const client = this.clients.get(socketId);
     if (!client) return;
 
     const userId = client.userId;
-    const now = new Date().toISOString();
+    const now = authoritativeTimestamp || new Date().toISOString();
 
     // Clear any active typing indicators initiated by this socket
     for (const [key, state] of this.typingIndicators.entries()) {
@@ -214,10 +240,58 @@ export class RealtimeService {
         });
 
         this.broadcastPresenceChange(userId, PresenceStatus.OFFLINE, now);
+        void this.presenceRepository.persistLastSeen(userId, now);
       }
     }
 
     this.clients.delete(socketId);
+  }
+
+  public handleHeartbeat(
+    socketId: string,
+    payload: PresenceHeartbeatPayload,
+    nowMs: number = Date.now()
+  ): PresenceHeartbeatResult {
+    const client = this.clients.get(socketId);
+    const serverTime = new Date(nowMs).toISOString();
+    const session = payload.sessionId ? this.store.findSessionById(payload.sessionId) : undefined;
+    if (!client || !session || session.isRevoked || new Date(session.expiresAt).getTime() <= nowMs || client.sessionId !== payload.sessionId || client.deviceId !== payload.deviceId) {
+      if (client && client.sessionId === payload.sessionId) this.handleDisconnect(socketId, serverTime);
+      return { accepted: false, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs, reason: 'session_invalid' };
+    }
+    if (nowMs - client.lastActivityAt < this.minimumHeartbeatIntervalMs) {
+      return { accepted: false, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs, reason: 'rate_limited' };
+    }
+    client.lastActivityAt = nowMs;
+    return { accepted: true, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs };
+  }
+
+  public expireStaleConnections(nowMs: number = Date.now()): string[] {
+    const expired: string[] = [];
+    for (const [socketId, client] of this.clients.entries()) {
+      if (nowMs - client.lastActivityAt >= this.staleAfterMs) {
+        expired.push(socketId);
+        this.handleDisconnect(socketId, new Date(nowMs).toISOString());
+      }
+    }
+    return expired;
+  }
+
+  public subscribeToPresence(socketId: string, targetUserId: string): PresenceSubscriptionResult {
+    const client = this.clients.get(socketId);
+    if (!client) return { success: false, statusCode: 401, error: 'Socket not authenticated' };
+    if (!this.store.canViewPresence(targetUserId, client.userId)) {
+      return { success: false, statusCode: 403, error: 'Forbidden: Presence is not visible to this user' };
+    }
+    client.presenceSubscriptions.add(targetUserId);
+    const presence = this.getUserPresence(targetUserId, client.userId);
+    this.emitToSocket(socketId, 'presence:update', { userId: targetUserId, ...presence });
+    return { success: true, statusCode: 200, presence: { userId: targetUserId, ...presence } };
+  }
+
+  public unsubscribeFromPresence(socketId: string, targetUserId: string): { success: boolean } {
+    this.clients.get(socketId)?.presenceSubscriptions.delete(targetUserId);
+    return { success: true };
   }
 
   /**
@@ -239,6 +313,7 @@ export class RealtimeService {
 
     // Broadcast to each candidate user according to privacy rules
     for (const observerId of candidateUserIds) {
+      if (!this.store.canViewPresence(userId, observerId)) continue;
       const filtered = this.store.getUserPresenceFiltered(userId, observerId, {
         status,
         lastSeenAt,
@@ -251,6 +326,13 @@ export class RealtimeService {
       };
 
       this.emitToUser(observerId, 'presence:update', payload);
+    }
+
+    for (const client of this.clients.values()) {
+      if (!client.presenceSubscriptions.has(userId)) continue;
+      if (!this.store.canViewPresence(userId, client.userId)) continue;
+      const filtered = this.store.getUserPresenceFiltered(userId, client.userId, { status, lastSeenAt });
+      this.emitToSocket(client.socketId, 'presence:update', { userId, ...filtered });
     }
 
     this.emit('presence:change', { userId, status, lastSeenAt });

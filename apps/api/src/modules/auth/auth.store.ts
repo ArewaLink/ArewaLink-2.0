@@ -2623,6 +2623,10 @@ export class AuthStore {
       return { status: PresenceStatus.OFFLINE, lastSeenAt: null };
     }
 
+    if (!this.canViewPresence(targetUserId, observerUserId)) {
+      return { status: PresenceStatus.OFFLINE, lastSeenAt: null };
+    }
+
     // If querying own presence, always allowed
     if (targetUserId === observerUserId) {
       return {
@@ -2646,8 +2650,21 @@ export class AuthStore {
 
     return {
       status: (presence.status as PresenceStatus) || PresenceStatus.OFFLINE,
-      lastSeenAt: presence.lastSeenAt || null,
+      lastSeenAt: targetProfile.privacy?.lastSeenVisibility === PrivacyVisibility.NOBODY ||
+        (targetProfile.privacy?.lastSeenVisibility === PrivacyVisibility.CONTACTS && !this.isAcceptedContact(targetUserId, observerUserId))
+        ? null
+        : presence.lastSeenAt || null,
     };
+  }
+
+  public canViewPresence(targetUserId: string, observerUserId: string): boolean {
+    if (targetUserId === observerUserId) return true;
+    if (!this.profiles.has(targetUserId) || !this.profiles.has(observerUserId)) return false;
+    if (this.isBlockedBidirectional(targetUserId, observerUserId)) return false;
+    const privacy = this.profiles.get(targetUserId)!.privacy;
+    if (privacy.onlineStatusVisibility === PrivacyVisibility.NOBODY) return false;
+    if (privacy.onlineStatusVisibility === PrivacyVisibility.CONTACTS && !this.isAcceptedContact(targetUserId, observerUserId)) return false;
+    return true;
   }
 
   public isAcceptedContact(userAId: string, userBId: string): boolean {

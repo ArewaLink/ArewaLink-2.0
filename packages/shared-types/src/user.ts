@@ -37,6 +37,7 @@ export interface UserAccount {
   role: UserRole;
   isVerified: boolean;
   lastLoginAt?: string;
+  lastSeenAt?: string;
   createdAt: string;
   updatedAt: string;
 }

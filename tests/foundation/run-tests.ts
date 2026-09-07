@@ -28,6 +28,7 @@ import { testNotificationsFoundation } from '../notifications/notifications.test
 import { testVoiceAndVideoCallingFoundation } from '../calls/calls.test.ts';
 import { testStatusFoundation } from '../status/status.test.ts';
 import { testGlobalSearchFoundation } from '../search/search.test.ts';
+import { testPresenceHardening } from '../presence/presence.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -65,6 +66,7 @@ async function runAllTests() {
     await testVoiceAndVideoCallingFoundation(),
     await testStatusFoundation(),
     await testGlobalSearchFoundation(),
+    await testPresenceHardening(),
   ];
 
   let passedCount = 0;

@@ -5,6 +5,7 @@ import 'screens/settings_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/chat_list_screen.dart';
 import 'screens/global_search_screen.dart';
+import 'core/presence_lifecycle_coordinator.dart';
 
 void main() {
   runApp(const ArewaLinkApp());
@@ -58,6 +59,22 @@ class MobileShellScreen extends StatefulWidget {
 
 class _MobileShellScreenState extends State<MobileShellScreen> {
   int _currentIndex = 0;
+  late final PresenceLifecycleCoordinator _presenceLifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _presenceLifecycle = PresenceLifecycleCoordinator(
+      onResume: () async {},
+      onPause: () async {},
+    )..attach();
+  }
+
+  @override
+  void dispose() {
+    _presenceLifecycle.detach();
+    super.dispose();
+  }
 
   final List<String> _titles = [
     'Chats & Channels',
