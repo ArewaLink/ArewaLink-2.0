@@ -18,6 +18,7 @@ import {
   Filter,
   KeyRound,
   LogOut,
+  Radio,
 } from 'lucide-react';
 import {
   Button,
@@ -42,6 +43,7 @@ import { GlobalSearchResult } from '../../../../packages/shared-types/src/index.
 import { WebChannelsView } from '../channels/WebChannelsView.tsx';
 import { WebCommunitiesView } from '../communities/WebCommunitiesView.tsx';
 import { WebNotificationsCenter } from '../notifications/WebNotificationsCenter.tsx';
+import { WebStatusView } from '../status/WebStatusView.tsx';
 import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
 export type WebNavigationTab =
@@ -51,7 +53,8 @@ export type WebNavigationTab =
   | 'calls'
   | 'notifications'
   | 'profile'
-  | 'settings';
+  | 'settings'
+  | 'status';
 
 export const WebApplicationShell: React.FC = () => {
   const { user, tokens, isAuthenticated, logout } = useAuth();
@@ -100,6 +103,11 @@ export const WebApplicationShell: React.FC = () => {
         label: 'Alert Center',
         icon: <Bell className="w-4 h-4" />,
         badgeCount: unreadNotifCount > 0 ? unreadNotifCount : undefined,
+      },
+      {
+        id: 'status',
+        label: 'Status & Stories',
+        icon: <Radio className="w-4 h-4" />,
       },
       {
         id: 'contacts',
@@ -335,6 +343,8 @@ export const WebApplicationShell: React.FC = () => {
               <h1 className="text-lg font-bold text-white capitalize">
                 {activeTab === 'conversations'
                   ? 'Messaging & Discussions'
+                      : activeTab === 'status'
+                        ? 'Status & Stories'
                   : activeTab === 'contacts'
                     ? 'Contacts & Identity Directory'
                     : activeTab === 'groups'
@@ -343,7 +353,9 @@ export const WebApplicationShell: React.FC = () => {
                         ? 'WebRTC Voice & Video Calls'
                         : activeTab === 'profile' || activeTab === 'settings'
                           ? 'Personal Account & Identity'
-                          : 'Platform Settings & Privacy'}
+                          : activeTab === 'status'
+                            ? 'Status & Stories'
+                            : 'Platform Settings & Privacy'}
               </h1>
             </div>
 
@@ -372,7 +384,9 @@ export const WebApplicationShell: React.FC = () => {
                         ? 'Create Group'
                         : activeTab === 'calls'
                           ? 'Start Call'
-                          : 'Edit Profile'}
+                          : activeTab === 'status'
+                            ? 'New Status'
+                            : 'Edit Profile'}
                 </Button>
               )}
             </div>
@@ -381,6 +395,10 @@ export const WebApplicationShell: React.FC = () => {
           {/* Module Content */}
           {activeTab === 'conversations' && (
             <WebChatView />
+          )}
+
+          {activeTab === 'status' && (
+            <WebStatusView authHeader={authHeader} currentUserId={currentUserId} />
           )}
 
           {activeTab === 'notifications' && (
@@ -410,7 +428,7 @@ export const WebApplicationShell: React.FC = () => {
             <WebProfileView />
           )}
 
-          {activeTab !== 'conversations' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'groups' && activeTab !== 'profile' && activeTab !== 'settings' && (
+          {activeTab !== 'conversations' && activeTab !== 'status' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'groups' && activeTab !== 'profile' && activeTab !== 'settings' && (
             <EmptyState
               title={`${activeTab.toUpperCase()} Module Ready`}
               description={`The shell for ${activeTab} is wired to the design system and ready for business logic in future steps.`}

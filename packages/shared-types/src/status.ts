@@ -36,6 +36,7 @@ export interface Status {
   lifecycle: StatusLifecycle;
   allowedUserIds?: string[];
   excludedUserIds?: string[];
+  audienceSnapshotAt?: string;
   expiresAt: string;
   publishedAt?: string;
   deletedAt?: string;

@@ -103,14 +103,19 @@ export class StatusService {
 
     // Realtime notification broadcast based on audience rules
     if (createdStatus.visibility === StatusVisibility.EVERYONE) {
-      this.realtime.emit('status:created', { status: this.publicStatus(createdStatus), creatorId: userId });
+      for (const targetId of this.store.getActiveAccountIds()) {
+        if (!this.store.isBlockedBidirectional(userId, targetId)) {
+          this.realtime.emitToUser(targetId, 'status:created', { status: this.publicStatus(createdStatus), creatorId: userId });
+        }
+      }
     } else if (createdStatus.visibility === StatusVisibility.MY_CONNECTIONS) {
-      const contacts = this.store.getUserContacts(userId);
-      for (const contact of contacts) {
-        this.realtime.emitToUser(contact.userId, 'status:created', {
+      for (const targetId of createdStatus.allowedUserIds || []) {
+        if (!this.store.isBlockedBidirectional(userId, targetId)) {
+          this.realtime.emitToUser(targetId, 'status:created', {
           status: this.publicStatus(createdStatus),
           creatorId: userId,
-        });
+          });
+        }
       }
     } else if (createdStatus.visibility === StatusVisibility.CUSTOM && createdStatus.allowedUserIds) {
       for (const targetId of createdStatus.allowedUserIds) {

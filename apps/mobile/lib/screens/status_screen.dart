@@ -9,6 +9,7 @@ class MobileStatusItem {
   final String name;
   final String? text;
   final bool viewed;
+  final String audience;
   final DateTime expiresAt;
 
   const MobileStatusItem({
@@ -16,6 +17,7 @@ class MobileStatusItem {
     required this.name,
     this.text,
     this.viewed = false,
+    this.audience = 'Contacts',
     required this.expiresAt,
   });
 }
@@ -29,6 +31,7 @@ class StatusScreen extends StatefulWidget {
 
 class _StatusScreenState extends State<StatusScreen> {
   final TextEditingController _composer = TextEditingController();
+  String _audience = 'Contacts';
   final List<MobileStatusItem> _statuses = [
     MobileStatusItem(
       id: 'amina-status',
@@ -61,6 +64,7 @@ class _StatusScreenState extends State<StatusScreen> {
           id: 'my-${DateTime.now().millisecondsSinceEpoch}',
           name: 'My Status',
           text: text,
+          audience: _audience,
           expiresAt: DateTime.now().add(const Duration(hours: 24)),
         ),
       );
@@ -78,6 +82,7 @@ class _StatusScreenState extends State<StatusScreen> {
           name: status.name,
           text: status.text,
           viewed: true,
+          audience: status.audience,
           expiresAt: status.expiresAt,
         );
       }
@@ -114,6 +119,27 @@ class _StatusScreenState extends State<StatusScreen> {
               style: const TextStyle(color: ArewaColors.darkTextPrimary),
               decoration: const InputDecoration(hintText: 'Share an update...', hintStyle: TextStyle(color: ArewaColors.darkTextMuted)),
             ),
+            const SizedBox(height: ArewaSpacing.sm),
+            DropdownButtonFormField<String>(
+              initialValue: _audience,
+              dropdownColor: ArewaColors.darkCard,
+              style: const TextStyle(color: ArewaColors.darkTextPrimary),
+              decoration: const InputDecoration(
+                labelText: 'Who can view this?',
+                labelStyle: TextStyle(color: ArewaColors.darkTextMuted),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'Contacts', child: Text('Contacts')),
+                DropdownMenuItem(value: 'Public', child: Text('Public')),
+                DropdownMenuItem(value: 'Custom', child: Text('Custom')),
+              ],
+              onChanged: (value) => setState(() => _audience = value ?? 'Contacts'),
+            ),
+            if (_audience == 'Custom')
+              const Padding(
+                padding: EdgeInsets.only(top: ArewaSpacing.sm),
+                child: Text('Custom audience selection is validated by the server.', style: TextStyle(color: ArewaColors.darkTextMuted, fontSize: 12)),
+              ),
             const SizedBox(height: ArewaSpacing.sm),
             FilledButton.icon(
               onPressed: _publishTextStatus,
@@ -156,7 +182,9 @@ class _StatusScreenState extends State<StatusScreen> {
             _SectionLabel(title: 'My Status', action: '24 hours'),
             _StatusTile(
               name: 'My Status',
-              subtitle: activeStatuses.any((status) => status.name == 'My Status') ? 'Tap to view your update' : 'Share a text, photo, or video update',
+                subtitle: activeStatuses.any((status) => status.name == 'My Status')
+                  ? 'Visible to ${activeStatuses.firstWhere((status) => status.name == 'My Status').audience}'
+                  : 'Share a text, photo, or video update',
               viewed: false,
               onTap: _showComposer,
               isMine: true,

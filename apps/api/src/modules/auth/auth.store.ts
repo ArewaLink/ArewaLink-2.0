@@ -560,6 +560,12 @@ export class AuthStore {
     return this.accounts.get(id);
   }
 
+  public getActiveAccountIds(): string[] {
+    return [...this.accounts.values()]
+      .filter((account) => account.status === AccountStatus.ACTIVE)
+      .map((account) => account.id);
+  }
+
   public findAccountByIdentifier(identifier: string): StoredAccountRecord | undefined {
     const cleanId = identifier.trim();
 
@@ -4712,7 +4718,27 @@ export class AuthStore {
     if (dto.type === StatusType.IMAGE && attachment && attachment.mediaCategory !== MediaCategory.IMAGE) return { success: false, error: 'Image status requires an image attachment', statusCode: 400 };
     if (dto.type === StatusType.VIDEO && attachment && attachment.mediaCategory !== MediaCategory.VIDEO) return { success: false, error: 'Video status requires a video attachment', statusCode: 400 };
 
+    const requestedAudience = dto.visibility || StatusVisibility.MY_CONNECTIONS;
+    const requestedIds = Array.from(new Set([...(dto.allowedUserIds || []), ...(dto.excludedUserIds || [])]));
+    for (const targetId of requestedIds) {
+      const target = this.accounts.get(targetId);
+      if (!target || target.status !== AccountStatus.ACTIVE) return { success: false, error: 'Audience contains an inactive or unknown account', statusCode: 404 };
+      if (targetId === userId) return { success: false, error: 'The status owner cannot be selected as an audience target', statusCode: 400 };
+      if (this.isBlockedBidirectional(userId, targetId)) return { success: false, error: 'Audience contains an account restricted by privacy or blocking', statusCode: 403 };
+      if (requestedAudience === StatusVisibility.CUSTOM && dto.allowedUserIds?.includes(targetId) && this.getRelationshipStatusForUser(userId, targetId) !== RelationshipStatus.ACCEPTED) {
+        return { success: false, error: 'Custom status audience requires an accepted contact relationship', statusCode: 403 };
+      }
+    }
+    if (requestedAudience === StatusVisibility.CUSTOM && (!dto.allowedUserIds || dto.allowedUserIds.length === 0)) {
+      return { success: false, error: 'Custom status audience must include at least one account', statusCode: 400 };
+    }
+
     const now = new Date().toISOString();
+    const audienceSnapshot = requestedAudience === StatusVisibility.MY_CONNECTIONS
+      ? this.getUserContacts(userId).map((contact) => contact.userId)
+      : requestedAudience === StatusVisibility.CUSTOM
+        ? Array.from(new Set(dto.allowedUserIds))
+        : undefined;
     const status: Status = {
       id: `status_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
       userId,
@@ -4726,9 +4752,10 @@ export class AuthStore {
       backgroundColor: dto.backgroundColor,
       textColor: dto.textColor,
       fontStyle: dto.fontStyle,
-      visibility: dto.visibility || StatusVisibility.MY_CONNECTIONS,
-      allowedUserIds: dto.allowedUserIds ? [...new Set(dto.allowedUserIds)] : undefined,
+      visibility: requestedAudience,
+      allowedUserIds: audienceSnapshot,
       excludedUserIds: dto.excludedUserIds ? [...new Set(dto.excludedUserIds)] : undefined,
+      audienceSnapshotAt: now,
       lifecycle: StatusLifecycle.ACTIVE,
       publishedAt: now,
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -4857,11 +4884,17 @@ export class AuthStore {
     if (this.isBlockedBidirectional(status.userId, viewerId) || status.excludedUserIds?.includes(viewerId)) return false;
     if (status.visibility === StatusVisibility.EVERYONE) return true;
     if (status.visibility === StatusVisibility.CUSTOM) return !!status.allowedUserIds?.includes(viewerId);
-    return this.getRelationshipStatusForUser(status.userId, viewerId) === RelationshipStatus.ACCEPTED;
+    if (status.visibility === StatusVisibility.MY_CONNECTIONS) return !!status.allowedUserIds?.includes(viewerId);
+    return true;
   }
 
   private decorateStatus(status: Status, viewerId: string): Status {
-    return { ...status, user: this.toStatusUserSummary(status.userId), hasViewed: (this.statusViews.get(status.id) || []).some((view) => view.viewerId === viewerId), viewerReaction: (this.statusReactions.get(status.id) || []).find((reaction) => reaction.userId === viewerId)?.reaction, viewsCount: (this.statusViews.get(status.id) || []).length, reactionsCount: (this.statusReactions.get(status.id) || []).length };
+    const decorated = { ...status, user: this.toStatusUserSummary(status.userId), hasViewed: (this.statusViews.get(status.id) || []).some((view) => view.viewerId === viewerId), viewerReaction: (this.statusReactions.get(status.id) || []).find((reaction) => reaction.userId === viewerId)?.reaction, viewsCount: (this.statusViews.get(status.id) || []).length, reactionsCount: (this.statusReactions.get(status.id) || []).length };
+    if (status.userId !== viewerId) {
+      delete decorated.allowedUserIds;
+      delete decorated.excludedUserIds;
+    }
+    return decorated;
   }
 
   private toStatusUserSummary(userId: string) {
