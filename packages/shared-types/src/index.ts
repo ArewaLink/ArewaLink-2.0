@@ -11,4 +11,5 @@ export * from './status.ts';
 export * from './search.ts';
 export * from './presence.ts';
 export * from './channel.ts';
+export * from './community.ts';
 export * from './api.ts';

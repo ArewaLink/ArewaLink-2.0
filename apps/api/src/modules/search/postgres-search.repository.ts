@@ -1,55 +1,56 @@
 import { Pool, PoolClient } from 'pg';
 import {
-    ConversationType,
-    GlobalSearchQuery,
-    GlobalSearchResponse,
-    GlobalSearchResult,
-    GlobalSearchScope,
-    MessageType,
+  ConversationType,
+  GlobalSearchQuery,
+  GlobalSearchResponse,
+  GlobalSearchResult,
+  GlobalSearchScope,
+  MessageType,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { getDatabasePool } from '../database/database.provider.ts';
 import { SearchRepository } from './search.repository.ts';
 
 type SearchRow = {
-    kind: 'user' | 'conversation' | 'group' | 'message';
-    score: number;
-    created_at: string;
-    payload: any;
+  kind: 'user' | 'conversation' | 'group' | 'message';
+  score: number;
+  created_at: string;
+  payload: any;
 };
 
 export class PostgresSearchRepository implements SearchRepository {
   constructor(private pool: Pool | PoolClient = getDatabasePool()) { }
 
-    async search(callerId: string, query: GlobalSearchQuery): Promise<GlobalSearchResponse> {
-        const normalizedQuery = query.query.trim().toLowerCase().replace(/^@/, '');
-        if (normalizedQuery.length < 2) {
-            throw Object.assign(new Error('Search query must contain at least 2 characters'), { statusCode: 400 });
-        }
-
-        const limit = Math.min(Math.max(1, query.limit || 20), 50);
-        const offset = Math.max(0, query.offset || 0);
-        const scope = query.scope || 'all';
-        const rows: SearchRow[] = [];
-
-        if (scope === 'all' || scope === 'users') rows.push(...await this.searchUsers(callerId, normalizedQuery, limit + offset));
-        if (scope === 'all' || scope === 'channels') rows.push(...await this.searchChannels(callerId, normalizedQuery, limit + offset));
-        if (scope === 'all' || scope === 'conversations' || scope === 'groups') rows.push(...await this.searchConversations(callerId, normalizedQuery, scope, limit + offset));
-        if (scope === 'all' || scope === 'messages') rows.push(...await this.searchMessages(callerId, normalizedQuery, limit + offset));
-
-        rows.sort((left, right) => right.score - left.score || right.created_at.localeCompare(left.created_at));
-        const paged = rows.slice(offset, offset + limit).map((row) => this.toResult(row));
-        return {
-            results: paged,
-            total: rows.length,
-            limit,
-            offset,
-            hasMore: offset + limit < rows.length,
-        };
+  async search(callerId: string, query: GlobalSearchQuery): Promise<GlobalSearchResponse> {
+    const normalizedQuery = query.query.trim().toLowerCase().replace(/^@/, '');
+    if (normalizedQuery.length < 2) {
+      throw Object.assign(new Error('Search query must contain at least 2 characters'), { statusCode: 400 });
     }
 
-    private async searchUsers(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
-        const result = await this.pool.query<SearchRow>(
-            `SELECT 'user'::text AS kind,
+    const limit = Math.min(Math.max(1, query.limit || 20), 50);
+    const offset = Math.max(0, query.offset || 0);
+    const scope = query.scope || 'all';
+    const rows: SearchRow[] = [];
+
+    if (scope === 'all' || scope === 'users') rows.push(...await this.searchUsers(callerId, normalizedQuery, limit + offset));
+    if (scope === 'all' || scope === 'channels') rows.push(...await this.searchChannels(callerId, normalizedQuery, limit + offset));
+    if (scope === 'all' || scope === 'communities') rows.push(...await this.searchCommunities(callerId, normalizedQuery, limit + offset));
+    if (scope === 'all' || scope === 'conversations' || scope === 'groups') rows.push(...await this.searchConversations(callerId, normalizedQuery, scope, limit + offset));
+    if (scope === 'all' || scope === 'messages') rows.push(...await this.searchMessages(callerId, normalizedQuery, limit + offset));
+
+    rows.sort((left, right) => right.score - left.score || right.created_at.localeCompare(left.created_at));
+    const paged = rows.slice(offset, offset + limit).map((row) => this.toResult(row));
+    return {
+      results: paged,
+      total: rows.length,
+      limit,
+      offset,
+      hasMore: offset + limit < rows.length,
+    };
+  }
+
+  private async searchUsers(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
+    const result = await this.pool.query<SearchRow>(
+      `SELECT 'user'::text AS kind,
               CASE WHEN LOWER(a.handle) = $1 THEN 100 WHEN LOWER(p.full_name) = $1 THEN 90 WHEN LOWER(a.handle) LIKE $1 || '%' THEN 75 ELSE 60 END AS score,
               a.updated_at::text AS created_at,
               jsonb_build_object(
@@ -69,15 +70,15 @@ export class PostgresSearchRepository implements SearchRepository {
            (b.blocker_id = $2 AND b.blocked_id = a.id) OR (b.blocker_id = a.id AND b.blocked_id = $2))
        ORDER BY score DESC, a.updated_at DESC, a.id
        LIMIT $3`,
-            [query, callerId, limit]
-        );
-        return result.rows;
-    }
+      [query, callerId, limit]
+    );
+    return result.rows;
+  }
 
-    private async searchConversations(callerId: string, query: string, scope: GlobalSearchScope, limit: number): Promise<SearchRow[]> {
-        const groupClause = scope === 'groups' ? `AND c.type = 'group'` : scope === 'conversations' ? `AND c.type <> 'group'` : '';
-        const result = await this.pool.query<SearchRow>(
-            `SELECT CASE WHEN c.type = 'group' THEN 'group' ELSE 'conversation' END::text AS kind,
+  private async searchConversations(callerId: string, query: string, scope: GlobalSearchScope, limit: number): Promise<SearchRow[]> {
+    const groupClause = scope === 'groups' ? `AND c.type = 'group'` : scope === 'conversations' ? `AND c.type <> 'group'` : '';
+    const result = await this.pool.query<SearchRow>(
+      `SELECT CASE WHEN c.type = 'group' THEN 'group' ELSE 'conversation' END::text AS kind,
               CASE WHEN LOWER(COALESCE(c.title, '')) LIKE $1 || '%' THEN 85 ELSE 55 END AS score,
               c.updated_at::text AS created_at,
               jsonb_build_object(
@@ -94,14 +95,14 @@ export class PostgresSearchRepository implements SearchRepository {
          AND LOWER(COALESCE(c.title, '') || ' ' || COALESCE(c.description, '')) LIKE '%' || $1 || '%'
        ORDER BY score DESC, c.updated_at DESC, c.id
        LIMIT $3`,
-            [query, callerId, limit]
-        );
-        return result.rows;
-    }
+      [query, callerId, limit]
+    );
+    return result.rows;
+  }
 
-    private async searchChannels(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
-      const result = await this.pool.query<SearchRow>(
-        `SELECT 'channel'::text AS kind,
+  private async searchChannels(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
+    const result = await this.pool.query<SearchRow>(
+      `SELECT 'channel'::text AS kind,
                 CASE WHEN LOWER(c.name) LIKE $1 || '%' THEN 88 ELSE 58 END AS score,
                 c.updated_at::text AS created_at,
                 jsonb_build_object('id', c.id, 'slug', c.slug, 'ownerId', c.owner_id, 'name', c.name,
@@ -114,14 +115,34 @@ export class PostgresSearchRepository implements SearchRepository {
            AND LOWER(c.name || ' ' || c.slug || ' ' || COALESCE(c.description, '')) LIKE '%' || $1 || '%'
          ORDER BY score DESC, c.updated_at DESC, c.id
          LIMIT $3`,
-        [query, callerId, limit]
-      );
-      return result.rows;
-    }
+      [query, callerId, limit]
+    );
+    return result.rows;
+  }
 
-    private async searchMessages(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
-        const result = await this.pool.query<SearchRow>(
-            `SELECT 'message'::text AS kind,
+  private async searchCommunities(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
+    const result = await this.pool.query<SearchRow>(
+      `SELECT 'community'::text AS kind,
+                CASE WHEN LOWER(c.name) LIKE $1 || '%' THEN 86 ELSE 56 END AS score,
+                c.updated_at::text AS created_at,
+                jsonb_build_object('id', c.id, 'slug', c.slug, 'ownerId', c.owner_id, 'name', c.name,
+                  'description', c.description, 'avatarUrl', c.avatar_url, 'visibility', c.visibility,
+                  'status', c.status, 'createdAt', c.created_at, 'updatedAt', c.updated_at,
+                  'memberCount', (SELECT COUNT(*) FROM community_members m WHERE m.community_id = c.id AND m.state = 'active'),
+                  'groupCount', (SELECT COUNT(*) FROM community_groups g WHERE g.community_id = c.id AND g.state = 'active'),
+                  'isMember', EXISTS (SELECT 1 FROM community_members me WHERE me.community_id = c.id AND me.account_id = $2 AND me.state = 'active')) AS payload
+         FROM communities c
+         WHERE c.status = 'active' AND c.visibility = 'public'
+           AND LOWER(c.name || ' ' || c.slug || ' ' || COALESCE(c.description, '')) LIKE '%' || $1 || '%'
+         ORDER BY score DESC, c.updated_at DESC, c.id LIMIT $3`,
+      [query, callerId, limit]
+    );
+    return result.rows;
+  }
+
+  private async searchMessages(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
+    const result = await this.pool.query<SearchRow>(
+      `SELECT 'message'::text AS kind,
               CASE WHEN LOWER(m.content) LIKE $1 || '%' THEN 70 ELSE 45 END AS score,
               m.created_at::text AS created_at,
               jsonb_build_object(
@@ -141,15 +162,16 @@ export class PostgresSearchRepository implements SearchRepository {
          AND to_tsvector('simple', m.content) @@ plainto_tsquery('simple', $1)
        ORDER BY score DESC, m.created_at DESC, m.id
        LIMIT $3`,
-            [query, callerId, limit]
-        );
-        return result.rows;
-    }
+      [query, callerId, limit]
+    );
+    return result.rows;
+  }
 
-    private toResult(row: SearchRow): GlobalSearchResult {
-        if (row.kind === 'user') return { kind: 'user', user: row.payload, score: Number(row.score) };
-        if (row.kind === 'message') return { kind: 'message', message: row.payload.message, conversation: row.payload.conversation, score: Number(row.score) };
-        if (row.kind === 'channel') return { kind: 'channel', channel: row.payload, score: Number(row.score) };
-        return { kind: row.kind, conversation: row.payload, score: Number(row.score) };
-    }
+  private toResult(row: SearchRow): GlobalSearchResult {
+    if (row.kind === 'user') return { kind: 'user', user: row.payload, score: Number(row.score) };
+    if (row.kind === 'message') return { kind: 'message', message: row.payload.message, conversation: row.payload.conversation, score: Number(row.score) };
+    if (row.kind === 'channel') return { kind: 'channel', channel: row.payload, score: Number(row.score) };
+    if (row.kind === 'community') return { kind: 'community', community: row.payload, score: Number(row.score) };
+    return { kind: row.kind, conversation: row.payload, score: Number(row.score) };
+  }
 }

@@ -40,6 +40,7 @@ import { WebChatView } from '../chat/WebChatView.tsx';
 import { GlobalSearchView } from '../search/GlobalSearchView.tsx';
 import { GlobalSearchResult } from '../../../../packages/shared-types/src/index.ts';
 import { WebChannelsView } from '../channels/WebChannelsView.tsx';
+import { WebCommunitiesView } from '../communities/WebCommunitiesView.tsx';
 import { WebNotificationsCenter } from '../notifications/WebNotificationsCenter.tsx';
 import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
@@ -226,8 +227,8 @@ export const WebApplicationShell: React.FC = () => {
           <button
             onClick={() => setIsNotificationsDrawerOpen(!isNotificationsDrawerOpen)}
             className={`relative p-1.5 rounded-lg border transition-all ${isNotificationsDrawerOpen
-                ? 'border-[#0F5A38] bg-[#0F5A38]/30 text-[#D4AF37]'
-                : 'border-[#24322B] text-[#9AAFA5] hover:text-white hover:bg-[#1E2823]'
+              ? 'border-[#0F5A38] bg-[#0F5A38]/30 text-[#D4AF37]'
+              : 'border-[#24322B] text-[#9AAFA5] hover:text-white hover:bg-[#1E2823]'
               }`}
             aria-label="View notifications"
           >
@@ -286,8 +287,8 @@ export const WebApplicationShell: React.FC = () => {
                     setIsMobileMenuOpen(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition-all ${isActive
-                      ? 'bg-[#0F5A38] text-white shadow-sm'
-                      : 'text-[#9AAFA5] hover:text-white hover:bg-[#1C2722]'
+                    ? 'bg-[#0F5A38] text-white shadow-sm'
+                    : 'text-[#9AAFA5] hover:text-white hover:bg-[#1C2722]'
                     }`}
                 >
                   <div className="flex items-center gap-3">
@@ -297,8 +298,8 @@ export const WebApplicationShell: React.FC = () => {
                   {item.badgeCount && (
                     <span
                       className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${isActive
-                          ? 'bg-[#D4AF37] text-[#141D18] font-bold'
-                          : 'bg-[#0F5A38]/30 text-[#419E70] border border-[#0F5A38]/50'
+                        ? 'bg-[#D4AF37] text-[#141D18] font-bold'
+                        : 'bg-[#0F5A38]/30 text-[#419E70] border border-[#0F5A38]/50'
                         }`}
                     >
                       {item.badgeCount}
@@ -402,7 +403,7 @@ export const WebApplicationShell: React.FC = () => {
           )}
 
           {activeTab === 'groups' && (
-            <WebChannelsView />
+            <div className="space-y-6"><WebCommunitiesView /><WebChannelsView /></div>
           )}
 
           {(activeTab === 'profile' || activeTab === 'settings') && (

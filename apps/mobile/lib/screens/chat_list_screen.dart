@@ -6,6 +6,7 @@ import 'group_info_screen.dart';
 import 'contacts_screen.dart';
 import 'status_screen.dart';
 import 'channels_screen.dart';
+import 'communities_screen.dart';
 
 class MobileConversationItem {
   final String id;
@@ -134,6 +135,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             tooltip: 'Broadcast Channels',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChannelsScreen())),
           ),
+          IconButton(icon: const Icon(Icons.groups_2_outlined, color: ArewaColors.accent500), tooltip: 'Communities', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommunitiesScreen()))),
           IconButton(
             icon: const Icon(Icons.auto_awesome_outlined, color: ArewaColors.accent500),
             tooltip: 'Open Status',

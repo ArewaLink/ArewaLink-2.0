@@ -87,6 +87,12 @@ import {
   PublishChannelDTO,
   ChannelListQuery,
   ChannelPublicationQuery,
+  Community,
+  CommunityMember,
+  CommunityGroup,
+  CreateCommunityDTO,
+  UpdateCommunityDTO,
+  CommunityListQuery,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -158,6 +164,11 @@ export class AuthStore {
   private channelSubscriptions: Map<string, ChannelSubscription> = new Map();
   private channelPublications: Map<string, ChannelPublication> = new Map();
   private channelPublicationKeys: Map<string, string> = new Map();
+
+  // Step 17 Repositories: Communities & Federated Groups
+  private communities: Map<string, Community> = new Map();
+  private communityMembers: Map<string, CommunityMember> = new Map();
+  private communityGroups: Map<string, CommunityGroup> = new Map();
 
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
@@ -4223,6 +4234,128 @@ export class AuthStore {
   // Step 16 Methods: Broadcast Channels & Subscriber Distribution
   // ============================================================================
 
+  // ============================================================================
+  // Step 17 Methods: Communities & Federated Groups
+  // ============================================================================
+
+  public createCommunity(ownerId: string, dto: CreateCommunityDTO): { success: boolean; community?: Community; error?: string; statusCode?: number } {
+    const account = this.accounts.get(ownerId);
+    const slug = dto.slug.trim().toLowerCase();
+    const name = dto.name.trim();
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'Owner account is not active', statusCode: 403 };
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/.test(slug) || !name || name.length > 120) return { success: false, error: 'Invalid community identity or name', statusCode: 400 };
+    if ([...this.communities.values()].some((community) => community.slug === slug && community.status === 'active')) return { success: false, error: 'Community slug is already in use', statusCode: 409 };
+    const now = new Date().toISOString();
+    const community: Community = { id: `community_${CryptoService.randomUUID()}`, slug, ownerId, name, description: dto.description?.trim(), avatarUrl: dto.avatarUrl, visibility: dto.visibility || 'public', status: 'active', createdAt: now, updatedAt: now, memberCount: 1, groupCount: 0, isMember: true };
+    this.communities.set(community.id, community);
+    this.communityMembers.set(`${community.id}:${ownerId}`, { communityId: community.id, accountId: ownerId, state: 'active', joinedAt: now, updatedAt: now });
+    return { success: true, community, statusCode: 201 };
+  }
+
+  public getCommunity(communityId: string, viewerId?: string): { success: boolean; community?: Community; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.visibility === 'private' && community.ownerId !== viewerId && this.getCommunityMembership(communityId, viewerId || '')?.state !== 'active') return { success: false, error: 'Community is private', statusCode: 403 };
+    if (viewerId && this.isBlockedBidirectional(community.ownerId, viewerId)) return { success: false, error: 'Community is unavailable', statusCode: 403 };
+    return { success: true, community: this.decorateCommunity(community, viewerId) };
+  }
+
+  public listCommunities(viewerId: string, query: CommunityListQuery = {}): { success: boolean; communities: Community[]; total: number; limit: number; offset: number; hasMore: boolean } {
+    const term = query.query?.trim().toLowerCase() || '';
+    const limit = Math.min(Math.max(1, query.limit || 20), 50);
+    const offset = Math.max(0, query.offset || 0);
+    const matches = [...this.communities.values()].filter((community) => community.status === 'active' && community.visibility === 'public' && (!term || `${community.name} ${community.slug} ${community.description || ''}`.toLowerCase().includes(term))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const page = matches.slice(offset, offset + limit).map((community) => this.decorateCommunity(community, viewerId));
+    return { success: true, communities: page, total: matches.length, limit, offset, hasMore: offset + limit < matches.length };
+  }
+
+  public updateCommunity(communityId: string, ownerId: string, dto: UpdateCommunityDTO): { success: boolean; community?: Community; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== ownerId) return { success: false, error: 'Only the owner can update this community', statusCode: 403 };
+    if (dto.name !== undefined) community.name = dto.name.trim();
+    if (dto.description !== undefined) community.description = dto.description.trim();
+    if (dto.avatarUrl !== undefined) community.avatarUrl = dto.avatarUrl;
+    if (dto.visibility !== undefined) community.visibility = dto.visibility;
+    community.updatedAt = new Date().toISOString();
+    return { success: true, community: this.decorateCommunity(community, ownerId), statusCode: 200 };
+  }
+
+  public addCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; member?: CommunityMember; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== actorId) return { success: false, error: 'Only the owner can manage membership', statusCode: 403 };
+    if (!this.accounts.has(accountId) || this.accounts.get(accountId)!.status !== AccountStatus.ACTIVE) return { success: false, error: 'Account is not active', statusCode: 404 };
+    if (this.isBlockedBidirectional(community.ownerId, accountId)) return { success: false, error: 'Account is unavailable', statusCode: 403 };
+    const now = new Date().toISOString();
+    const key = `${communityId}:${accountId}`;
+    const existing = this.communityMembers.get(key);
+    const member = existing || { communityId, accountId, state: 'active' as const, joinedAt: now, updatedAt: now };
+    member.state = 'active'; member.updatedAt = now;
+    this.communityMembers.set(key, member);
+    if (!existing) community.memberCount += 1;
+    return { success: true, member: { ...member }, statusCode: existing ? 200 : 201 };
+  }
+
+  public removeCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community) return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== actorId && actorId !== accountId) return { success: false, error: 'Only the owner or member can leave', statusCode: 403 };
+    const member = this.communityMembers.get(`${communityId}:${accountId}`);
+    if (!member) return { success: true, statusCode: 200 };
+    if (member.state === 'active') community.memberCount = Math.max(0, community.memberCount - 1);
+    member.state = 'left'; member.updatedAt = new Date().toISOString();
+    return { success: true, statusCode: 200 };
+  }
+
+  public getCommunityMembership(communityId: string, accountId: string): CommunityMember | undefined {
+    const member = this.communityMembers.get(`${communityId}:${accountId}`);
+    return member ? { ...member } : undefined;
+  }
+
+  public listCommunityMembers(communityId: string, viewerId: string): { success: boolean; members?: CommunityMember[]; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community) return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.visibility === 'private' && community.ownerId !== viewerId && this.getCommunityMembership(communityId, viewerId)?.state !== 'active') return { success: false, error: 'Private membership list', statusCode: 403 };
+    return { success: true, members: [...this.communityMembers.values()].filter((member) => member.communityId === communityId && member.state === 'active').map((member) => ({ ...member })) };
+  }
+
+  public associateCommunityGroup(communityId: string, actorId: string, conversationId: string): { success: boolean; group?: CommunityGroup; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== actorId) return { success: false, error: 'Only the owner can associate groups', statusCode: 403 };
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation || conversation.type !== ConversationType.GROUP || conversation.status === 'disbanded') return { success: false, error: 'Active group conversation required', statusCode: 400 };
+    const key = `${communityId}:${conversationId}`;
+    const existing = this.communityGroups.get(key);
+    const now = new Date().toISOString();
+    const group = existing || { communityId, conversationId, state: 'active' as const, createdAt: now, updatedAt: now };
+    group.state = 'active'; group.updatedAt = now;
+    this.communityGroups.set(key, group);
+    if (!existing) community.groupCount += 1;
+    return { success: true, group: { ...group }, statusCode: existing ? 200 : 201 };
+  }
+
+  public removeCommunityGroup(communityId: string, actorId: string, conversationId: string): { success: boolean; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community) return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== actorId) return { success: false, error: 'Only the owner can remove groups', statusCode: 403 };
+    const group = this.communityGroups.get(`${communityId}:${conversationId}`);
+    if (group?.state === 'active') community.groupCount = Math.max(0, community.groupCount - 1);
+    if (group) { group.state = 'removed'; group.updatedAt = new Date().toISOString(); }
+    return { success: true, statusCode: 200 };
+  }
+
+  public listCommunityGroups(communityId: string, viewerId: string): { success: boolean; groups?: CommunityGroup[]; error?: string; statusCode?: number } {
+    const access = this.getCommunity(communityId, viewerId);
+    if (!access.success) return { success: false, error: access.error, statusCode: access.statusCode };
+    return { success: true, groups: [...this.communityGroups.values()].filter((group) => group.communityId === communityId && group.state === 'active').map((group) => ({ ...group })) };
+  }
+
+  private decorateCommunity(community: Community, viewerId?: string): Community {
+    return { ...community, isMember: viewerId ? this.getCommunityMembership(community.id, viewerId)?.state === 'active' : false };
+  }
+
   public createBroadcastChannel(ownerId: string, dto: CreateChannelDTO): { success: boolean; channel?: BroadcastChannel; error?: string; statusCode?: number } {
     const owner = this.accounts.get(ownerId);
     if (!owner || owner.status !== AccountStatus.ACTIVE) return { success: false, error: 'Owner account is not active', statusCode: 403 };
@@ -4405,6 +4538,11 @@ export class AuthStore {
       }
     }
 
+    if (scope === 'all' || scope === 'communities') {
+      const communities = this.listCommunities(callerId, { query: normalizedQuery, limit: 100, offset: 0 }).communities;
+      for (const community of communities) results.push({ kind: 'community', community, score: community.name.toLowerCase().startsWith(normalizedQuery) ? 86 : 56 });
+    }
+
     const accessibleConversations = this.getUserConversations(callerId);
     if (scope === 'all' || scope === 'conversations' || scope === 'groups') {
       for (const conversation of accessibleConversations) {
@@ -4446,6 +4584,7 @@ export class AuthStore {
     if (result.kind === 'user') return result.user.lastSeenAt || '';
     if (result.kind === 'message') return result.message.createdAt;
     if (result.kind === 'channel') return result.channel.updatedAt;
+    if (result.kind === 'community') return result.community.updatedAt;
     return result.conversation.updatedAt;
   }
 
@@ -5211,6 +5350,9 @@ export class AuthStore {
     this.channelSubscriptions.clear();
     this.channelPublications.clear();
     this.channelPublicationKeys.clear();
+    this.communities.clear();
+    this.communityMembers.clear();
+    this.communityGroups.clear();
     this.phoneToId.clear();
     this.handleToId.clear();
     this.emailToId.clear();

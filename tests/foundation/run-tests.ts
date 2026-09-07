@@ -30,6 +30,7 @@ import { testStatusFoundation } from '../status/status.test.ts';
 import { testGlobalSearchFoundation } from '../search/search.test.ts';
 import { testPresenceHardening } from '../presence/presence.test.ts';
 import { testBroadcastChannelsFoundation } from '../channels/channels.test.ts';
+import { testCommunitiesFoundation } from '../communities/communities.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -69,6 +70,7 @@ async function runAllTests() {
     await testGlobalSearchFoundation(),
     await testPresenceHardening(),
     await testBroadcastChannelsFoundation(),
+    await testCommunitiesFoundation(),
   ];
 
   let passedCount = 0;

@@ -1,0 +1,31 @@
+import { AuthStore } from '../auth/auth.store.ts';
+import { CommunityListQuery, CreateCommunityDTO, UpdateCommunityDTO } from '../../../../../packages/shared-types/src/index.ts';
+
+export interface CommunityRepository {
+    create(ownerId: string, dto: CreateCommunityDTO): Promise<any>;
+    get(id: string, viewerId?: string): Promise<any>;
+    list(viewerId: string, query?: CommunityListQuery): Promise<any>;
+    update(id: string, ownerId: string, dto: UpdateCommunityDTO): Promise<any>;
+    addMember(id: string, actorId: string, accountId: string): Promise<any>;
+    removeMember(id: string, actorId: string, accountId: string): Promise<any>;
+    membership(id: string, accountId: string): Promise<any>;
+    members(id: string, viewerId: string): Promise<any>;
+    addGroup(id: string, actorId: string, conversationId: string): Promise<any>;
+    removeGroup(id: string, actorId: string, conversationId: string): Promise<any>;
+    groups(id: string, viewerId: string): Promise<any>;
+}
+
+export class InMemoryCommunityRepository implements CommunityRepository {
+    constructor(private store: AuthStore = AuthStore.getInstance()) { }
+    async create(ownerId: string, dto: CreateCommunityDTO) { return this.store.createCommunity(ownerId, dto); }
+    async get(id: string, viewerId?: string) { return this.store.getCommunity(id, viewerId); }
+    async list(viewerId: string, query?: CommunityListQuery) { return this.store.listCommunities(viewerId, query); }
+    async update(id: string, ownerId: string, dto: UpdateCommunityDTO) { return this.store.updateCommunity(id, ownerId, dto); }
+    async addMember(id: string, actorId: string, accountId: string) { return this.store.addCommunityMember(id, actorId, accountId); }
+    async removeMember(id: string, actorId: string, accountId: string) { return this.store.removeCommunityMember(id, actorId, accountId); }
+    async membership(id: string, accountId: string) { return this.store.getCommunityMembership(id, accountId); }
+    async members(id: string, viewerId: string) { return this.store.listCommunityMembers(id, viewerId); }
+    async addGroup(id: string, actorId: string, conversationId: string) { return this.store.associateCommunityGroup(id, actorId, conversationId); }
+    async removeGroup(id: string, actorId: string, conversationId: string) { return this.store.removeCommunityGroup(id, actorId, conversationId); }
+    async groups(id: string, viewerId: string) { return this.store.listCommunityGroups(id, viewerId); }
+}

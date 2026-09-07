@@ -315,6 +315,25 @@ export class RealtimeService {
     return { success: true };
   }
 
+  public subscribeToCommunityRoom(socketId: string, communityId: string, authorizedMember: boolean): { success: boolean; statusCode?: number; error?: string } {
+    const client = this.clients.get(socketId);
+    if (!client) return { success: false, statusCode: 401, error: 'Socket not authenticated' };
+    if (!authorizedMember) return { success: false, statusCode: 403, error: 'Active community membership required' };
+    const room = `community:${communityId}`;
+    client.subscribedRooms.add(room);
+    this.joinRoomInternal(room, socketId);
+    return { success: true, statusCode: 200 };
+  }
+
+  public unsubscribeFromCommunityRoom(socketId: string, communityId: string): { success: boolean } {
+    const client = this.clients.get(socketId);
+    if (client) {
+      client.subscribedRooms.delete(`community:${communityId}`);
+      this.leaveRoomInternal(`community:${communityId}`, socketId);
+    }
+    return { success: true };
+  }
+
   public async broadcastChannelPublication(
     channelId: string,
     publication: any,

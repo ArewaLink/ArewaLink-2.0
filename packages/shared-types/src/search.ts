@@ -2,8 +2,9 @@ import { ConversationType, MessageType } from './enums.ts';
 import { ConversationSummaryItem } from './conversation.ts';
 import { DiscoverableUser } from './relationship.ts';
 import { BroadcastChannel } from './channel.ts';
+import { Community } from './community.ts';
 
-export type GlobalSearchScope = 'all' | 'users' | 'conversations' | 'messages' | 'groups' | 'channels';
+export type GlobalSearchScope = 'all' | 'users' | 'conversations' | 'messages' | 'groups' | 'channels' | 'communities';
 
 export interface GlobalSearchQuery {
     query: string;
@@ -49,7 +50,13 @@ export interface SearchChannelResult {
     score: number;
 }
 
-export type GlobalSearchResult = SearchUserResult | SearchConversationResult | SearchMessageResult | SearchChannelResult;
+export interface SearchCommunityResult {
+    kind: 'community';
+    community: Community;
+    score: number;
+}
+
+export type GlobalSearchResult = SearchUserResult | SearchConversationResult | SearchMessageResult | SearchChannelResult | SearchCommunityResult;
 
 export interface GlobalSearchResponse {
     results: GlobalSearchResult[];
