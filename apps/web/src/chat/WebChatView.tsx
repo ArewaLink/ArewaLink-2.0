@@ -68,6 +68,7 @@ import { GroupInfoModal } from './GroupInfoModal.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
 import { DeleteMessageModal } from './DeleteMessageModal.tsx';
 import { MessageDetailsModal } from './MessageDetailsModal.tsx';
+import { WebVoiceRoomPanel } from '../calls/WebVoiceRoomPanel.tsx';
 
 interface WebChatViewProps {
   initialTargetUserId?: string;
@@ -87,6 +88,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
   const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
+  const [voiceRoomType, setVoiceRoomType] = useState<'voice' | 'video' | null>(null);
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [discoveredUsers, setDiscoveredUsers] = useState<any[]>([]);
   const [isOtherTyping, setIsOtherTyping] = useState(false);
@@ -909,6 +911,11 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
     Boolean(activeConversationDetail?.settings?.onlyAdminsCanPost) &&
     !isCallerAdminOrOwner;
 
+  const startVoiceRoom = (type: 'voice' | 'video') => {
+    if (selectedConversation.type === ConversationType.GROUP) setVoiceRoomType(type);
+    else alert(`${type === 'video' ? 'Video' : 'Voice'} call engine connected to WebRTC bridge.`);
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[calc(100vh-140px)] min-h-[580px]">
       {/* Left Column: Conversations List */}
@@ -1031,6 +1038,15 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
       <div className="lg:col-span-2 flex flex-col rounded-xl bg-[#161E1A] border border-[#24322B] overflow-hidden">
         {selectedConversation ? (
           <>
+            {voiceRoomType && selectedConversation.type === ConversationType.GROUP && (
+              <WebVoiceRoomPanel
+                conversationId={selectedConversation.id}
+                currentUserId={user?.userId || ''}
+                type={voiceRoomType}
+                title={selectedConversation.title}
+                onClose={() => setVoiceRoomType(null)}
+              />
+            )}
             {/* Multi-Select Action Bar (Step 10) */}
             {isSelectionMode ? (
               <div className="p-3.5 border-b border-[#D4AF37]/30 bg-[#161E1A] flex items-center justify-between animate-fade-in">
@@ -1154,7 +1170,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     variant="secondary"
                     size="sm"
                     leftIcon={<Phone className="w-3.5 h-3.5" />}
-                    onClick={() => alert('Voice call engine connected to WebRTC bridge.')}
+                    onClick={() => startVoiceRoom('voice')}
                   >
                     Call
                   </Button>
@@ -1162,7 +1178,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     variant="secondary"
                     size="sm"
                     leftIcon={<Video className="w-3.5 h-3.5" />}
-                    onClick={() => alert('Video call engine connected to WebRTC bridge.')}
+                    onClick={() => startVoiceRoom('video')}
                   >
                     Video
                   </Button>

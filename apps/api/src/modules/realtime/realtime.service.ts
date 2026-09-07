@@ -452,6 +452,34 @@ export class RealtimeService {
     return { success: true };
   }
 
+  public subscribeToVoiceRoom(socketId: string, roomId: string): { success: boolean; error?: string; statusCode?: number } {
+    const client = this.clients.get(socketId);
+    if (!client) return { success: false, error: 'Socket not authenticated', statusCode: 401 };
+    const room = this.store.getVoiceRoom(roomId, client.userId);
+    if (!room.success || !room.room) return { success: false, error: room.error || 'Voice room unavailable', statusCode: room.statusCode || 403 };
+    const roomKey = `voice-room:${roomId}`;
+    client.subscribedRooms.add(roomKey);
+    this.joinRoomInternal(roomKey, socketId);
+    this.emitToSocket(socketId, 'voice-room:state', { room: room.room });
+    return { success: true, statusCode: 200 };
+  }
+
+  public unsubscribeFromVoiceRoom(socketId: string, roomId: string): { success: boolean } {
+    const client = this.clients.get(socketId);
+    if (client) {
+      const roomKey = `voice-room:${roomId}`;
+      client.subscribedRooms.delete(roomKey);
+      this.leaveRoomInternal(roomKey, socketId);
+    }
+    return { success: true };
+  }
+
+  public emitToAuthorizedRoom(roomId: string, event: string, payload: any): void {
+    const sockets = this.roomSubscriptions.get(roomId);
+    if (!sockets) return;
+    for (const socketId of sockets) this.emitToSocket(socketId, event, payload);
+  }
+
   // ============================================================================
   // REALTIME MESSAGING & AUTO-DELIVERY LIFECYCLE
   // ============================================================================

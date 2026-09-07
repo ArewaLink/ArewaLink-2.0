@@ -22,12 +22,15 @@ import {
   CallStatus,
   CallEndReason,
   CallHistoryItem,
+  ConversationType,
 } from '../../../../packages/shared-types/src/index.ts';
 import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
+import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
 import { RealtimeService } from '../../../api/src/modules/realtime/realtime.service.ts';
 import { Avatar, Badge } from '../../../../packages/design-system/src/index.ts';
 import { useAuth } from '../../../../src/context/AuthContext.tsx';
 import { MobileActiveCallScreen } from './MobileActiveCallScreen.tsx';
+import { MobileVoiceRoomScreen } from './MobileVoiceRoomScreen.tsx';
 
 export const MobileCallsView: React.FC = () => {
   const { user } = useAuth();
@@ -39,9 +42,17 @@ export const MobileCallsView: React.FC = () => {
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
   const [showNewCallModal, setShowNewCallModal] = useState(false);
+  const [voiceRoomConversationId, setVoiceRoomConversationId] = useState<string | null>(null);
 
   const callsService = CallsService.getInstance();
   const realtime = RealtimeService.getInstance();
+  const conversationsService = ConversationsModule.getService();
+
+  const handleOpenVoiceRoom = () => {
+    const group = conversationsService.getUserConversations(currentUserId).find((conversation) => conversation.type === ConversationType.GROUP);
+    if (group) setVoiceRoomConversationId(group.id);
+    else alert('Join or create a group before opening a voice room.');
+  };
 
   const loadHistory = async () => {
     try {
@@ -194,6 +205,13 @@ export const MobileCallsView: React.FC = () => {
           }}
         />
       )}
+      {voiceRoomConversationId && (
+        <MobileVoiceRoomScreen
+          currentUserId={currentUserId}
+          conversationId={voiceRoomConversationId}
+          onClose={() => setVoiceRoomConversationId(null)}
+        />
+      )}
 
       {/* Incoming Call Toast / Floating Banner */}
       {incomingCall && (
@@ -258,6 +276,13 @@ export const MobileCallsView: React.FC = () => {
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Call</span>
+          </button>
+          <button
+            onClick={handleOpenVoiceRoom}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#0F1411] text-[11px] font-semibold hover:bg-[#E7C85B] transition-all"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Room</span>
           </button>
         </div>
 

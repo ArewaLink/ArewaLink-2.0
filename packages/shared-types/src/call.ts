@@ -108,3 +108,56 @@ export interface CallHistoryItem {
   createdAt: string;
   endedReason?: CallEndReason;
 }
+
+export type VoiceRoomType = 'voice' | 'video';
+export type VoiceRoomStatus = 'created' | 'active' | 'ended';
+export type VoiceRoomParticipantRole = 'host' | 'moderator' | 'participant';
+export type VoiceRoomParticipantState = 'active' | 'left' | 'removed';
+
+export interface VoiceRoomParticipant {
+  roomId: string;
+  userId: string;
+  role: VoiceRoomParticipantRole;
+  state: VoiceRoomParticipantState;
+  deviceIds: string[];
+  sessionIds: string[];
+  isMuted: boolean;
+  isVideoOff: boolean;
+  joinedAt: string;
+  leftAt?: string;
+}
+
+export interface VoiceRoom {
+  id: string;
+  conversationId: string;
+  ownerId: string;
+  title?: string;
+  type: VoiceRoomType;
+  status: VoiceRoomStatus;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  participants: VoiceRoomParticipant[];
+}
+
+export interface CreateVoiceRoomDTO {
+  conversationId: string;
+  type: VoiceRoomType;
+  title?: string;
+}
+
+export interface JoinVoiceRoomDTO {
+  deviceId: string;
+  sessionId?: string;
+}
+
+export interface VoiceRoomParticipantCommandDTO {
+  roomId: string;
+  targetUserId: string;
+}
+
+export interface VoiceRoomMediaDTO {
+  roomId: string;
+  isMuted?: boolean;
+  isVideoOff?: boolean;
+}

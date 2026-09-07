@@ -12,6 +12,11 @@ import {
   SignalCallDTO,
   UpdateCallMediaDTO,
   CallRtcConfiguration,
+  VoiceRoom,
+  VoiceRoomParticipant,
+  CreateVoiceRoomDTO,
+  JoinVoiceRoomDTO,
+  VoiceRoomMediaDTO,
   NotificationType,
   NotificationCategory,
   NotificationPriority,
@@ -572,6 +577,71 @@ export class CallsService {
         iceTransportPolicy: 'all',
       },
     };
+  }
+
+  public createVoiceRoom(ownerId: string, dto: CreateVoiceRoomDTO): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const result = this.store.createVoiceRoom(ownerId, dto);
+    if (result.success && result.room) this.realtime.emitToUser(ownerId, 'voice-room:created', { room: this.publicRoom(result.room) });
+    return result;
+  }
+
+  public getVoiceRoom(roomId: string, userId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    return this.store.getVoiceRoom(roomId, userId);
+  }
+
+  public joinVoiceRoom(userId: string, roomId: string, dto: JoinVoiceRoomDTO): { success: boolean; room?: VoiceRoom; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const result = this.store.joinVoiceRoom(roomId, userId, dto);
+    if (result.success && result.room && result.participant) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_joined', { participant: this.publicParticipant(result.participant) });
+    return result;
+  }
+
+  public leaveVoiceRoom(userId: string, roomId: string, deviceId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const result = this.store.leaveVoiceRoom(roomId, userId, deviceId);
+    if (result.success && result.room) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_left', { userId });
+    return result;
+  }
+
+  public updateVoiceRoomMedia(userId: string, dto: VoiceRoomMediaDTO): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const result = this.store.updateVoiceRoomMedia(userId, dto);
+    if (result.success && result.participant) this.emitVoiceRoomEvent(dto.roomId, 'voice-room:participant_state_changed', { participant: this.publicParticipant(result.participant) });
+    return result;
+  }
+
+  public muteVoiceRoomParticipant(actorId: string, roomId: string, targetUserId: string, isMuted: boolean): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const result = this.store.muteVoiceRoomParticipant(actorId, roomId, targetUserId, isMuted);
+    if (result.success && result.participant) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_muted', { participant: this.publicParticipant(result.participant) });
+    return result;
+  }
+
+  public removeVoiceRoomParticipant(actorId: string, roomId: string, targetUserId: string): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const result = this.store.removeVoiceRoomParticipant(actorId, roomId, targetUserId);
+    if (result.success && result.participant) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_removed', { participant: this.publicParticipant(result.participant) });
+    return result;
+  }
+
+  public assignVoiceRoomModerator(ownerId: string, roomId: string, targetUserId: string): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const result = this.store.assignVoiceRoomModerator(ownerId, roomId, targetUserId);
+    if (result.success && result.participant) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_state_changed', { participant: this.publicParticipant(result.participant) });
+    return result;
+  }
+
+  public endVoiceRoom(ownerId: string, roomId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const result = this.store.endVoiceRoom(ownerId, roomId);
+    if (result.success) this.emitVoiceRoomEvent(roomId, 'voice-room:ended', { roomId });
+    return result;
+  }
+
+  private emitVoiceRoomEvent(roomId: string, event: string, payload: Record<string, unknown>): void {
+    this.realtime.emitToAuthorizedRoom(`voice-room:${roomId}`, event, payload);
+  }
+
+  private publicParticipant(participant: VoiceRoomParticipant): Omit<VoiceRoomParticipant, 'deviceIds' | 'sessionIds'> {
+    const { deviceIds, sessionIds, ...publicParticipant } = participant;
+    return publicParticipant;
+  }
+
+  private publicRoom(room: VoiceRoom): VoiceRoom {
+    return { ...room, participants: room.participants.map((participant) => this.publicParticipant(participant) as VoiceRoomParticipant) };
   }
 
   private scheduleTimeout(callId: string): void {

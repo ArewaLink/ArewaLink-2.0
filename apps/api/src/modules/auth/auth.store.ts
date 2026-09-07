@@ -68,6 +68,13 @@ import {
   CallEndReason,
   CallHistoryItem,
   CallHistoryQueryDTO,
+  VoiceRoom,
+  VoiceRoomParticipant,
+  CreateVoiceRoomDTO,
+  JoinVoiceRoomDTO,
+  VoiceRoomParticipantRole,
+  VoiceRoomParticipantState,
+  VoiceRoomMediaDTO,
   Status,
   StatusView,
   StatusReaction,
@@ -158,6 +165,8 @@ export class AuthStore {
   private callSessions: Map<string, CallSession> = new Map(); // key: callId -> CallSession
   private callParticipants: Map<string, Map<string, CallParticipant>> = new Map(); // key: callId -> Map(userId -> CallParticipant)
   private userCalls: Map<string, Set<string>> = new Map(); // key: userId -> Set<callId>
+  private voiceRooms: Map<string, VoiceRoom> = new Map();
+  private voiceRoomParticipants: Map<string, Map<string, VoiceRoomParticipant>> = new Map();
 
   // Step 13 Repositories: Ephemeral Status / Stories
   private statuses: Map<string, Status> = new Map();
@@ -4903,6 +4912,127 @@ export class AuthStore {
     return { id: userId, handle: profile?.handle || account?.handle || 'user', displayName: profile?.fullName || account?.handle || 'User', avatarUrl: profile?.avatarUrl };
   }
 
+  // Step 20 Methods: Server-authoritative voice rooms layered beside Step 12 calls
+  public createVoiceRoom(ownerId: string, dto: CreateVoiceRoomDTO): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const account = this.accounts.get(ownerId);
+    const conversation = this.conversations.get(dto.conversationId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'Owner account is not active', statusCode: 403 };
+    if (!conversation || conversation.type !== ConversationType.GROUP || conversation.status === 'disbanded') return { success: false, error: 'An active group conversation is required', statusCode: 400 };
+    if (!this.isConversationMember(dto.conversationId, ownerId)) return { success: false, error: 'Room owner must belong to the group', statusCode: 403 };
+    const now = new Date().toISOString();
+    const room: VoiceRoom = { id: `room_${CryptoService.generateUUID()}`, conversationId: dto.conversationId, ownerId, title: dto.title?.trim() || undefined, type: dto.type, status: 'created', createdAt: now, participants: [] };
+    this.voiceRooms.set(room.id, room);
+    this.voiceRoomParticipants.set(room.id, new Map());
+    return { success: true, room: this.cloneVoiceRoom(room), statusCode: 201 };
+  }
+
+  public getVoiceRoom(roomId: string, userId?: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const room = this.voiceRooms.get(roomId);
+    if (!room) return { success: false, error: 'Voice room not found', statusCode: 404 };
+    if (userId && !this.canAccessVoiceRoom(room, userId)) return { success: false, error: 'Not authorized to access this voice room', statusCode: 403 };
+    return { success: true, room: this.cloneVoiceRoom(room), statusCode: 200 };
+  }
+
+  public joinVoiceRoom(roomId: string, userId: string, dto: JoinVoiceRoomDTO): { success: boolean; room?: VoiceRoom; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const room = this.voiceRooms.get(roomId);
+    if (!room) return { success: false, error: 'Voice room not found', statusCode: 404 };
+    if (room.status === 'ended') return { success: false, error: 'Voice room has ended', statusCode: 410 };
+    if (!dto.deviceId) return { success: false, error: 'Authenticated deviceId is required', statusCode: 400 };
+    if (!this.accounts.get(userId) || !this.isConversationMember(room.conversationId, userId)) return { success: false, error: 'Active group membership is required', statusCode: 403 };
+    if (this.isBlockedBidirectional(room.ownerId, userId)) return { success: false, error: 'Room access is unavailable due to blocking restrictions', statusCode: 403 };
+    const participants = this.voiceRoomParticipants.get(roomId)!;
+    const existing = participants.get(userId);
+    if (existing?.state === 'removed') return { success: false, error: 'Participant was removed from this room', statusCode: 403 };
+    const now = new Date().toISOString();
+    const participant: VoiceRoomParticipant = existing || { roomId, userId, role: userId === room.ownerId ? 'host' : 'participant', state: 'active', deviceIds: [], sessionIds: [], isMuted: false, isVideoOff: room.type === 'voice', joinedAt: now };
+    if (!participant.deviceIds.includes(dto.deviceId)) participant.deviceIds.push(dto.deviceId);
+    if (dto.sessionId && !participant.sessionIds.includes(dto.sessionId)) participant.sessionIds.push(dto.sessionId);
+    participant.state = 'active';
+    participant.leftAt = undefined;
+    participants.set(userId, participant);
+    if (room.status === 'created') { room.status = 'active'; room.startedAt = now; }
+    room.participants = [...participants.values()];
+    return { success: true, room: this.cloneVoiceRoom(room), participant: { ...participant, deviceIds: [...participant.deviceIds], sessionIds: [...participant.sessionIds] }, statusCode: existing ? 200 : 201 };
+  }
+
+  public leaveVoiceRoom(roomId: string, userId: string, deviceId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const room = this.voiceRooms.get(roomId);
+    const participant = this.voiceRoomParticipants.get(roomId)?.get(userId);
+    if (!room || !participant) return { success: false, error: 'Voice room participant not found', statusCode: 404 };
+    if (!participant.deviceIds.includes(deviceId)) return { success: false, error: 'Device is not joined to this room', statusCode: 403 };
+    participant.deviceIds = participant.deviceIds.filter((id) => id !== deviceId);
+    if (participant.deviceIds.length === 0) { participant.state = 'left'; participant.leftAt = new Date().toISOString(); }
+    room.participants = [...this.voiceRoomParticipants.get(roomId)!.values()];
+    return { success: true, room: this.cloneVoiceRoom(room), statusCode: 200 };
+  }
+
+  public disconnectVoiceRoomDevice(roomId: string, userId: string, deviceId: string): void {
+    const participant = this.voiceRoomParticipants.get(roomId)?.get(userId);
+    if (participant?.deviceIds.includes(deviceId)) void this.leaveVoiceRoom(roomId, userId, deviceId);
+  }
+
+  public updateVoiceRoomMedia(userId: string, dto: VoiceRoomMediaDTO): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const participant = this.voiceRoomParticipants.get(dto.roomId)?.get(userId);
+    if (!participant || participant.state !== 'active') return { success: false, error: 'Active room participation is required', statusCode: 403 };
+    if (dto.isMuted !== undefined) participant.isMuted = dto.isMuted;
+    if (dto.isVideoOff !== undefined) participant.isVideoOff = dto.isVideoOff;
+    return { success: true, participant: { ...participant, deviceIds: [...participant.deviceIds], sessionIds: [...participant.sessionIds] }, statusCode: 200 };
+  }
+
+  public muteVoiceRoomParticipant(actorId: string, roomId: string, targetUserId: string, isMuted: boolean): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const auth = this.voiceRoomCommandAuthorization(actorId, roomId, targetUserId);
+    if (!auth.success || !auth.actor || !auth.target) return auth;
+    if (auth.actor.role === 'participant' && actorId !== targetUserId) return { success: false, error: 'Only hosts and moderators may mute other participants', statusCode: 403 };
+    auth.target.isMuted = isMuted;
+    return { success: true, participant: { ...auth.target, deviceIds: [...auth.target.deviceIds], sessionIds: [...auth.target.sessionIds] }, statusCode: 200 };
+  }
+
+  public removeVoiceRoomParticipant(actorId: string, roomId: string, targetUserId: string): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const auth = this.voiceRoomCommandAuthorization(actorId, roomId, targetUserId);
+    if (!auth.success || !auth.actor || !auth.target) return auth;
+    if (auth.actor.role === 'participant') return { success: false, error: 'Only hosts and moderators may remove participants', statusCode: 403 };
+    if (auth.target.role === 'host' || (auth.actor.role === 'moderator' && auth.target.role === 'moderator')) return { success: false, error: 'Insufficient room authority', statusCode: 403 };
+    auth.target.state = 'removed'; auth.target.deviceIds = []; auth.target.sessionIds = []; auth.target.leftAt = new Date().toISOString();
+    return { success: true, participant: { ...auth.target, deviceIds: [], sessionIds: [] }, statusCode: 200 };
+  }
+
+  public assignVoiceRoomModerator(ownerId: string, roomId: string, targetUserId: string): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const room = this.voiceRooms.get(roomId);
+    const target = this.voiceRoomParticipants.get(roomId)?.get(targetUserId);
+    if (!room || !target) return { success: false, error: 'Room participant not found', statusCode: 404 };
+    if (room.ownerId !== ownerId) return { success: false, error: 'Only the room host may manage moderators', statusCode: 403 };
+    if (target.state !== 'active' || target.role === 'host') return { success: false, error: 'Active non-host participant required', statusCode: 400 };
+    target.role = 'moderator';
+    return { success: true, participant: { ...target, deviceIds: [...target.deviceIds], sessionIds: [...target.sessionIds] }, statusCode: 200 };
+  }
+
+  public endVoiceRoom(ownerId: string, roomId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
+    const room = this.voiceRooms.get(roomId);
+    if (!room) return { success: false, error: 'Voice room not found', statusCode: 404 };
+    if (room.ownerId !== ownerId) return { success: false, error: 'Only the room host may end the room', statusCode: 403 };
+    if (room.status === 'ended') return { success: false, error: 'Voice room has already ended', statusCode: 409 };
+    const now = new Date().toISOString(); room.status = 'ended'; room.endedAt = now;
+    for (const participant of this.voiceRoomParticipants.get(roomId)!.values()) { participant.state = participant.state === 'removed' ? 'removed' : 'left'; participant.deviceIds = []; participant.sessionIds = []; participant.leftAt = participant.leftAt || now; }
+    room.participants = [...this.voiceRoomParticipants.get(roomId)!.values()];
+    return { success: true, room: this.cloneVoiceRoom(room), statusCode: 200 };
+  }
+
+  private canAccessVoiceRoom(room: VoiceRoom, userId: string): boolean {
+    return !!this.accounts.get(userId) && this.isConversationMember(room.conversationId, userId) && !this.isBlockedBidirectional(room.ownerId, userId);
+  }
+
+  private voiceRoomCommandAuthorization(actorId: string, roomId: string, targetUserId: string): { success: boolean; actor?: VoiceRoomParticipant; target?: VoiceRoomParticipant; error?: string; statusCode?: number } {
+    const participants = this.voiceRoomParticipants.get(roomId);
+    const actor = participants?.get(actorId); const target = participants?.get(targetUserId);
+    if (!actor || actor.state !== 'active') return { success: false, error: 'Active actor participation is required', statusCode: 403 };
+    if (!target || target.state !== 'active') return { success: false, error: 'Active target participation is required', statusCode: 404 };
+    return { success: true, actor, target, statusCode: 200 };
+  }
+
+  private cloneVoiceRoom(room: VoiceRoom): VoiceRoom {
+    return { ...room, participants: room.participants.map((participant) => ({ ...participant, deviceIds: [...participant.deviceIds], sessionIds: [...participant.sessionIds] })) };
+  }
+
   // Step 12 Methods: Voice & Video Calling Foundation
   // ============================================================================
 
@@ -5489,6 +5619,8 @@ export class AuthStore {
     this.callSessions.clear();
     this.callParticipants.clear();
     this.userCalls.clear();
+    this.voiceRooms.clear();
+    this.voiceRoomParticipants.clear();
     this.broadcastChannels.clear();
     this.channelSubscriptions.clear();
     this.channelPublications.clear();

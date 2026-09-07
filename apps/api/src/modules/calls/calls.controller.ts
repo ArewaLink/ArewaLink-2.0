@@ -11,6 +11,8 @@ import {
   CallStatus,
   CallEndReason,
   CallHistoryQueryDTO,
+  CreateVoiceRoomDTO,
+  JoinVoiceRoomDTO,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CallsService } from './calls.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -396,5 +398,55 @@ export class CallsController {
       data: result.config,
       meta: this.createMeta(),
     };
+  }
+
+  async createVoiceRoom(authHeader: string | undefined, body: CreateVoiceRoomDTO): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.createVoiceRoom(auth.user.userId, body), 201);
+  }
+
+  async getVoiceRoom(authHeader: string | undefined, roomId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.getVoiceRoom(roomId, auth.user.userId), 200);
+  }
+
+  async joinVoiceRoom(authHeader: string | undefined, roomId: string, body: JoinVoiceRoomDTO): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.joinVoiceRoom(auth.user.userId, roomId, body), 200);
+  }
+
+  async leaveVoiceRoom(authHeader: string | undefined, roomId: string, deviceId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.leaveVoiceRoom(auth.user.userId, roomId, deviceId), 200);
+  }
+
+  async updateVoiceRoomMedia(authHeader: string | undefined, body: { roomId: string; isMuted?: boolean; isVideoOff?: boolean }): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.updateVoiceRoomMedia(auth.user.userId, body), 200);
+  }
+
+  async muteVoiceRoomParticipant(authHeader: string | undefined, roomId: string, targetUserId: string, isMuted: boolean): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.muteVoiceRoomParticipant(auth.user.userId, roomId, targetUserId, isMuted), 200);
+  }
+
+  async removeVoiceRoomParticipant(authHeader: string | undefined, roomId: string, targetUserId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.removeVoiceRoomParticipant(auth.user.userId, roomId, targetUserId), 200);
+  }
+
+  async assignVoiceRoomModerator(authHeader: string | undefined, roomId: string, targetUserId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.assignVoiceRoomModerator(auth.user.userId, roomId, targetUserId), 200);
+  }
+
+  async endVoiceRoom(authHeader: string | undefined, roomId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    return this.roomResponse(this.callsService.endVoiceRoom(auth.user.userId, roomId), 200);
+  }
+
+  private roomResponse(result: { success: boolean; room?: any; participant?: any; error?: string; statusCode?: number }, successCode: number): ApiResponseEnvelope<any> | ApiErrorEnvelope {
+    if (!result.success) return { success: false, statusCode: result.statusCode || 400, error: { code: 'VOICE_ROOM_OPERATION_FAILED', message: result.error || 'Voice room operation failed' }, meta: this.createMeta() };
+    return { success: true, statusCode: result.statusCode || successCode, data: result.room || result.participant || { updated: true }, meta: this.createMeta() };
   }
 }
