@@ -79,6 +79,14 @@ import {
   GlobalSearchResponse,
   GlobalSearchScope,
   GlobalSearchResult,
+  BroadcastChannel,
+  ChannelSubscription,
+  ChannelPublication,
+  CreateChannelDTO,
+  UpdateChannelDTO,
+  PublishChannelDTO,
+  ChannelListQuery,
+  ChannelPublicationQuery,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -144,6 +152,12 @@ export class AuthStore {
   private statuses: Map<string, Status> = new Map();
   private statusViews: Map<string, StatusView[]> = new Map();
   private statusReactions: Map<string, StatusReaction[]> = new Map();
+
+  // Step 16 Repositories: Broadcast Channels
+  private broadcastChannels: Map<string, BroadcastChannel> = new Map();
+  private channelSubscriptions: Map<string, ChannelSubscription> = new Map();
+  private channelPublications: Map<string, ChannelPublication> = new Map();
+  private channelPublicationKeys: Map<string, string> = new Map();
 
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
@@ -4206,6 +4220,156 @@ export class AuthStore {
   // ============================================================================
 
   // ============================================================================
+  // Step 16 Methods: Broadcast Channels & Subscriber Distribution
+  // ============================================================================
+
+  public createBroadcastChannel(ownerId: string, dto: CreateChannelDTO): { success: boolean; channel?: BroadcastChannel; error?: string; statusCode?: number } {
+    const owner = this.accounts.get(ownerId);
+    if (!owner || owner.status !== AccountStatus.ACTIVE) return { success: false, error: 'Owner account is not active', statusCode: 403 };
+    const slug = dto.slug.trim().toLowerCase();
+    const name = dto.name.trim();
+    if (!/^[a-z0-9][a-z0-9-_-]{2,79}$/.test(slug)) return { success: false, error: 'Channel slug must be 3-80 characters using letters, numbers, hyphens, or underscores', statusCode: 400 };
+    if (!name || name.length > 120) return { success: false, error: 'Channel name is required and must be at most 120 characters', statusCode: 400 };
+    if ([...this.broadcastChannels.values()].some((channel) => channel.slug === slug && channel.status === 'active')) return { success: false, error: 'Channel slug is already in use', statusCode: 409 };
+    const now = new Date().toISOString();
+    const channel: BroadcastChannel = { id: `channel_${CryptoService.randomUUID()}`, slug, ownerId, name, description: dto.description?.trim(), avatarUrl: dto.avatarUrl, visibility: dto.visibility || 'public', status: 'active', createdAt: now, updatedAt: now, subscriberCount: 0 };
+    this.broadcastChannels.set(channel.id, channel);
+    return { success: true, channel: { ...channel }, statusCode: 201 };
+  }
+
+  public getBroadcastChannel(channelId: string, viewerId?: string): { success: boolean; channel?: BroadcastChannel; error?: string; statusCode?: number } {
+    const channel = this.broadcastChannels.get(channelId);
+    if (!channel || channel.status !== 'active') return { success: false, error: 'Channel not found', statusCode: 404 };
+    if (!this.canViewChannel(channel, viewerId)) return { success: false, error: 'Channel is not accessible', statusCode: 403 };
+    return { success: true, channel: this.decorateChannel(channel, viewerId) };
+  }
+
+  public updateBroadcastChannel(channelId: string, ownerId: string, dto: UpdateChannelDTO): { success: boolean; channel?: BroadcastChannel; error?: string; statusCode?: number } {
+    const channel = this.broadcastChannels.get(channelId);
+    if (!channel || channel.status !== 'active') return { success: false, error: 'Channel not found', statusCode: 404 };
+    if (channel.ownerId !== ownerId) return { success: false, error: 'Only the channel owner can update it', statusCode: 403 };
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      if (!name || name.length > 120) return { success: false, error: 'Channel name is invalid', statusCode: 400 };
+      channel.name = name;
+    }
+    if (dto.description !== undefined) channel.description = dto.description.trim();
+    if (dto.avatarUrl !== undefined) channel.avatarUrl = dto.avatarUrl;
+    if (dto.visibility !== undefined) channel.visibility = dto.visibility;
+    channel.updatedAt = new Date().toISOString();
+    return { success: true, channel: this.decorateChannel(channel, ownerId), statusCode: 200 };
+  }
+
+  public listBroadcastChannels(viewerId: string, query: ChannelListQuery = {}): { success: boolean; channels: BroadcastChannel[]; total: number; limit: number; offset: number; hasMore: boolean } {
+    const normalized = query.query?.trim().toLowerCase() || '';
+    const limit = Math.min(Math.max(1, query.limit || 20), 50);
+    const offset = Math.max(0, query.offset || 0);
+    const channels = [...this.broadcastChannels.values()].filter((channel) => channel.status === 'active' && channel.visibility === 'public' && (!normalized || `${channel.name} ${channel.slug} ${channel.description || ''}`.toLowerCase().includes(normalized))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const page = channels.slice(offset, offset + limit).map((channel) => this.decorateChannel(channel, viewerId));
+    return { success: true, channels: page, total: channels.length, limit, offset, hasMore: offset + limit < channels.length };
+  }
+
+  public subscribeToBroadcastChannel(channelId: string, accountId: string): { success: boolean; subscription?: ChannelSubscription; error?: string; statusCode?: number } {
+    const channel = this.broadcastChannels.get(channelId);
+    const account = this.accounts.get(accountId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'Account is not active', statusCode: 403 };
+    if (!channel || channel.status !== 'active') return { success: false, error: 'Channel not found', statusCode: 404 };
+    if (channel.visibility === 'private' && channel.ownerId !== accountId) return { success: false, error: 'Channel is private', statusCode: 403 };
+    if (this.isBlockedBidirectional(channel.ownerId, accountId)) return { success: false, error: 'Channel is unavailable', statusCode: 403 };
+    const key = `${channelId}:${accountId}`;
+    const existing = this.channelSubscriptions.get(key);
+    const now = new Date().toISOString();
+    if (existing) {
+      existing.state = 'active';
+      existing.updatedAt = now;
+      return { success: true, subscription: { ...existing }, statusCode: 200 };
+    }
+    const subscription: ChannelSubscription = { channelId, accountId, state: 'active', subscribedAt: now, updatedAt: now };
+    this.channelSubscriptions.set(key, subscription);
+    channel.subscriberCount += 1;
+    return { success: true, subscription: { ...subscription }, statusCode: 201 };
+  }
+
+  public unsubscribeFromBroadcastChannel(channelId: string, accountId: string): { success: boolean; subscription?: ChannelSubscription; error?: string; statusCode?: number } {
+    const key = `${channelId}:${accountId}`;
+    const existing = this.channelSubscriptions.get(key);
+    if (!existing) return { success: true, statusCode: 200 };
+    if (existing.state === 'active') {
+      existing.state = 'unsubscribed';
+      existing.updatedAt = new Date().toISOString();
+      const channel = this.broadcastChannels.get(channelId);
+      if (channel) channel.subscriberCount = Math.max(0, channel.subscriberCount - 1);
+    }
+    return { success: true, subscription: { ...existing }, statusCode: 200 };
+  }
+
+  public getChannelSubscription(channelId: string, accountId: string): ChannelSubscription | undefined {
+    const subscription = this.channelSubscriptions.get(`${channelId}:${accountId}`);
+    return subscription ? { ...subscription } : undefined;
+  }
+
+  public publishToBroadcastChannel(channelId: string, publisherId: string, dto: PublishChannelDTO): { success: boolean; publication?: ChannelPublication; error?: string; statusCode?: number } {
+    const channel = this.broadcastChannels.get(channelId);
+    const account = this.accounts.get(publisherId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'Publisher account is not active', statusCode: 403 };
+    if (!channel || channel.status !== 'active') return { success: false, error: 'Channel not found', statusCode: 404 };
+    if (channel.ownerId !== publisherId) return { success: false, error: 'Only the channel owner can publish', statusCode: 403 };
+    const content = dto.content.trim();
+    if (!content || content.length > 4000) return { success: false, error: 'Publication content is required and must be at most 4000 characters', statusCode: 400 };
+    if (dto.clientPublicationId) {
+      const existingId = this.channelPublicationKeys.get(`${channelId}:${dto.clientPublicationId}`);
+      if (existingId) return { success: true, publication: { ...this.channelPublications.get(existingId)! }, statusCode: 200 };
+    }
+    const now = new Date().toISOString();
+    const publication: ChannelPublication = { id: `publication_${CryptoService.randomUUID()}`, channelId, publisherId, content, attachmentIds: dto.attachmentIds, status: 'published', clientPublicationId: dto.clientPublicationId, publishedAt: now, updatedAt: now };
+    this.channelPublications.set(publication.id, publication);
+    if (dto.clientPublicationId) this.channelPublicationKeys.set(`${channelId}:${dto.clientPublicationId}`, publication.id);
+    channel.updatedAt = now;
+    return { success: true, publication: { ...publication }, statusCode: 201 };
+  }
+
+  public listChannelPublications(channelId: string, viewerId: string, query: ChannelPublicationQuery = {}): { success: boolean; publications: ChannelPublication[]; hasMore: boolean; nextCursor?: string; error?: string; statusCode?: number } {
+    const channel = this.broadcastChannels.get(channelId);
+    if (!channel || channel.status !== 'active') return { success: false, publications: [], hasMore: false, error: 'Channel not found', statusCode: 404 };
+    if (!this.canViewChannel(channel, viewerId)) return { success: false, publications: [], hasMore: false, error: 'Not authorized to view channel publications', statusCode: 403 };
+    if (channel.ownerId !== viewerId && this.getChannelSubscription(channelId, viewerId)?.state !== 'active') return { success: false, publications: [], hasMore: false, error: 'Active channel subscription required', statusCode: 403 };
+    const limit = Math.min(Math.max(1, query.limit || 20), 50);
+    let publications = [...this.channelPublications.values()].filter((publication) => publication.channelId === channelId && publication.status === 'published').sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.id.localeCompare(a.id));
+    if (query.after) {
+      const index = publications.findIndex((publication) => publication.id === query.after);
+      if (index >= 0) publications = publications.slice(index + 1);
+    }
+    const page = publications.slice(0, limit);
+    return { success: true, publications: page.map((publication) => ({ ...publication })), hasMore: publications.length > limit, nextCursor: page.length ? page[page.length - 1].id : undefined, statusCode: 200 };
+  }
+
+  public markChannelRead(channelId: string, accountId: string, publicationId?: string): { success: boolean; error?: string; statusCode?: number } {
+    const subscription = this.channelSubscriptions.get(`${channelId}:${accountId}`);
+    if (!subscription || subscription.state !== 'active') return { success: false, error: 'Active subscription required', statusCode: 403 };
+    if (publicationId && !this.channelPublications.has(publicationId)) return { success: false, error: 'Publication not found', statusCode: 404 };
+    subscription.lastReadPublicationId = publicationId;
+    subscription.updatedAt = new Date().toISOString();
+    return { success: true, statusCode: 200 };
+  }
+
+  public canPublishToBroadcastChannel(channelId: string, accountId: string): boolean {
+    const channel = this.broadcastChannels.get(channelId);
+    return !!channel && channel.status === 'active' && channel.ownerId === accountId && this.accounts.get(accountId)?.status === AccountStatus.ACTIVE;
+  }
+
+  private canViewChannel(channel: BroadcastChannel, viewerId?: string): boolean {
+    if (!viewerId) return channel.visibility === 'public';
+    if (channel.ownerId === viewerId) return true;
+    if (this.isBlockedBidirectional(channel.ownerId, viewerId)) return false;
+    if (channel.visibility === 'private') return this.getChannelSubscription(channel.id, viewerId)?.state === 'active';
+    return true;
+  }
+
+  private decorateChannel(channel: BroadcastChannel, viewerId?: string): BroadcastChannel {
+    return { ...channel, isSubscribed: viewerId ? this.getChannelSubscription(channel.id, viewerId)?.state === 'active' : false };
+  }
+
+  // ============================================================================
   // Step 14 Methods: Authorized Global Search & Discovery
   // ============================================================================
 
@@ -4231,6 +4395,13 @@ export class AuthStore {
         const handleExact = user.handle.toLowerCase() === normalizedQuery;
         const nameExact = user.fullName.toLowerCase() === normalizedQuery;
         results.push({ kind: 'user', user, score: handleExact ? 100 : nameExact ? 90 : user.handle.toLowerCase().startsWith(normalizedQuery) ? 75 : 60 });
+      }
+    }
+
+    if (scope === 'all' || scope === 'channels') {
+      const channels = this.listBroadcastChannels(callerId, { query: normalizedQuery, limit: 100, offset: 0 }).channels;
+      for (const channel of channels) {
+        results.push({ kind: 'channel', channel, score: channel.name.toLowerCase().startsWith(normalizedQuery) ? 88 : 58 });
       }
     }
 
@@ -4274,6 +4445,7 @@ export class AuthStore {
   private searchResultTimestamp(result: GlobalSearchResult): string {
     if (result.kind === 'user') return result.user.lastSeenAt || '';
     if (result.kind === 'message') return result.message.createdAt;
+    if (result.kind === 'channel') return result.channel.updatedAt;
     return result.conversation.updatedAt;
   }
 
@@ -5035,6 +5207,10 @@ export class AuthStore {
     this.callSessions.clear();
     this.callParticipants.clear();
     this.userCalls.clear();
+    this.broadcastChannels.clear();
+    this.channelSubscriptions.clear();
+    this.channelPublications.clear();
+    this.channelPublicationKeys.clear();
     this.phoneToId.clear();
     this.handleToId.clear();
     this.emailToId.clear();

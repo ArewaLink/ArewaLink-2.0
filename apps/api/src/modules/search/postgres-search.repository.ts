@@ -32,6 +32,7 @@ export class PostgresSearchRepository implements SearchRepository {
         const rows: SearchRow[] = [];
 
         if (scope === 'all' || scope === 'users') rows.push(...await this.searchUsers(callerId, normalizedQuery, limit + offset));
+        if (scope === 'all' || scope === 'channels') rows.push(...await this.searchChannels(callerId, normalizedQuery, limit + offset));
         if (scope === 'all' || scope === 'conversations' || scope === 'groups') rows.push(...await this.searchConversations(callerId, normalizedQuery, scope, limit + offset));
         if (scope === 'all' || scope === 'messages') rows.push(...await this.searchMessages(callerId, normalizedQuery, limit + offset));
 
@@ -98,6 +99,26 @@ export class PostgresSearchRepository implements SearchRepository {
         return result.rows;
     }
 
+    private async searchChannels(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
+      const result = await this.pool.query<SearchRow>(
+        `SELECT 'channel'::text AS kind,
+                CASE WHEN LOWER(c.name) LIKE $1 || '%' THEN 88 ELSE 58 END AS score,
+                c.updated_at::text AS created_at,
+                jsonb_build_object('id', c.id, 'slug', c.slug, 'ownerId', c.owner_id, 'name', c.name,
+                  'description', c.description, 'avatarUrl', c.avatar_url, 'visibility', c.visibility,
+                  'status', c.status, 'createdAt', c.created_at, 'updatedAt', c.updated_at,
+                  'subscriberCount', (SELECT COUNT(*) FROM channel_subscriptions s WHERE s.channel_id = c.id AND s.state = 'active'),
+                  'isSubscribed', EXISTS (SELECT 1 FROM channel_subscriptions own WHERE own.channel_id = c.id AND own.account_id = $2 AND own.state = 'active')) AS payload
+         FROM broadcast_channels c
+         WHERE c.status = 'active' AND c.visibility = 'public'
+           AND LOWER(c.name || ' ' || c.slug || ' ' || COALESCE(c.description, '')) LIKE '%' || $1 || '%'
+         ORDER BY score DESC, c.updated_at DESC, c.id
+         LIMIT $3`,
+        [query, callerId, limit]
+      );
+      return result.rows;
+    }
+
     private async searchMessages(callerId: string, query: string, limit: number): Promise<SearchRow[]> {
         const result = await this.pool.query<SearchRow>(
             `SELECT 'message'::text AS kind,
@@ -128,6 +149,7 @@ export class PostgresSearchRepository implements SearchRepository {
     private toResult(row: SearchRow): GlobalSearchResult {
         if (row.kind === 'user') return { kind: 'user', user: row.payload, score: Number(row.score) };
         if (row.kind === 'message') return { kind: 'message', message: row.payload.message, conversation: row.payload.conversation, score: Number(row.score) };
+        if (row.kind === 'channel') return { kind: 'channel', channel: row.payload, score: Number(row.score) };
         return { kind: row.kind, conversation: row.payload, score: Number(row.score) };
     }
 }

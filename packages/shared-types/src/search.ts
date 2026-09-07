@@ -1,8 +1,9 @@
 import { ConversationType, MessageType } from './enums.ts';
 import { ConversationSummaryItem } from './conversation.ts';
 import { DiscoverableUser } from './relationship.ts';
+import { BroadcastChannel } from './channel.ts';
 
-export type GlobalSearchScope = 'all' | 'users' | 'conversations' | 'messages' | 'groups';
+export type GlobalSearchScope = 'all' | 'users' | 'conversations' | 'messages' | 'groups' | 'channels';
 
 export interface GlobalSearchQuery {
     query: string;
@@ -42,7 +43,13 @@ export interface SearchMessageResult {
     score: number;
 }
 
-export type GlobalSearchResult = SearchUserResult | SearchConversationResult | SearchMessageResult;
+export interface SearchChannelResult {
+    kind: 'channel';
+    channel: BroadcastChannel;
+    score: number;
+}
+
+export type GlobalSearchResult = SearchUserResult | SearchConversationResult | SearchMessageResult | SearchChannelResult;
 
 export interface GlobalSearchResponse {
     results: GlobalSearchResult[];

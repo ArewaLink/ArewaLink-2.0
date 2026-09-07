@@ -27,7 +27,7 @@ export class SearchController {
         const auth = AuthGuard.authenticate(authHeader);
         if (!auth.authenticated || !auth.user) return auth.error!;
 
-        const validScopes: GlobalSearchScope[] = ['all', 'users', 'conversations', 'messages', 'groups'];
+        const validScopes: GlobalSearchScope[] = ['all', 'users', 'conversations', 'messages', 'groups', 'channels'];
         if (scope && !validScopes.includes(scope)) {
             return {
                 success: false,

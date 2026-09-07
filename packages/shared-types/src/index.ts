@@ -10,4 +10,5 @@ export * from './call.ts';
 export * from './status.ts';
 export * from './search.ts';
 export * from './presence.ts';
+export * from './channel.ts';
 export * from './api.ts';

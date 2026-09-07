@@ -39,6 +39,7 @@ import { WebContactsView } from '../contacts/WebContactsView.tsx';
 import { WebChatView } from '../chat/WebChatView.tsx';
 import { GlobalSearchView } from '../search/GlobalSearchView.tsx';
 import { GlobalSearchResult } from '../../../../packages/shared-types/src/index.ts';
+import { WebChannelsView } from '../channels/WebChannelsView.tsx';
 import { WebNotificationsCenter } from '../notifications/WebNotificationsCenter.tsx';
 import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
@@ -400,11 +401,15 @@ export const WebApplicationShell: React.FC = () => {
             <WebContactsView />
           )}
 
+          {activeTab === 'groups' && (
+            <WebChannelsView />
+          )}
+
           {(activeTab === 'profile' || activeTab === 'settings') && (
             <WebProfileView />
           )}
 
-          {activeTab !== 'conversations' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'profile' && activeTab !== 'settings' && (
+          {activeTab !== 'conversations' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'groups' && activeTab !== 'profile' && activeTab !== 'settings' && (
             <EmptyState
               title={`${activeTab.toUpperCase()} Module Ready`}
               description={`The shell for ${activeTab} is wired to the design system and ready for business logic in future steps.`}

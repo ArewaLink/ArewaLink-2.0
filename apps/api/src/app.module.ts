@@ -9,6 +9,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { CallsModule } from './modules/calls/calls.module.ts';
 import { SearchModule } from './modules/search/search.module.ts';
 import { DatabaseModule } from './modules/database/database.module.ts';
+import { ChannelsModule } from './modules/channels/channels.module.ts';
 
 export class AppModule {
   public static readonly imports = [
@@ -23,5 +24,6 @@ export class AppModule {
     CallsModule,
     SearchModule,
     DatabaseModule,
+    ChannelsModule,
   ];
 }

@@ -1,6 +1,7 @@
 import { Message, MessageReaction } from './message.ts';
 import { Conversation, ConversationMember } from './conversation.ts';
 import { PresenceStatus, CallType, ConversationMemberRole, CallEndReason } from './enums.ts';
+import { BroadcastChannel, ChannelPublication, ChannelSubscription } from './channel.ts';
 
 export interface RealtimeMessageReceivedEvent {
   message: Message;
@@ -22,6 +23,20 @@ export interface RealtimePresenceUpdateEvent {
   userId: string;
   status: PresenceStatus;
   lastSeenAt: string;
+}
+
+export interface RealtimeChannelEvent {
+  channel: BroadcastChannel;
+}
+
+export interface RealtimeChannelSubscriptionEvent {
+  channelId: string;
+  subscription: ChannelSubscription;
+}
+
+export interface RealtimeChannelPublicationEvent {
+  channelId: string;
+  publication: ChannelPublication;
 }
 
 export interface RealtimeMessageStatusUpdateEvent {

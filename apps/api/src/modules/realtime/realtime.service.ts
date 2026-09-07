@@ -294,6 +294,41 @@ export class RealtimeService {
     return { success: true };
   }
 
+  public subscribeToChannelRoom(socketId: string, channelId: string): { success: boolean; statusCode?: number; error?: string } {
+    const client = this.clients.get(socketId);
+    if (!client) return { success: false, statusCode: 401, error: 'Socket not authenticated' };
+    if (!this.store.getChannelSubscription(channelId, client.userId)) return { success: false, statusCode: 403, error: 'Active channel subscription required' };
+    const roomId = `channel:${channelId}`;
+    if (client) {
+      client.subscribedRooms.add(roomId);
+      this.joinRoomInternal(roomId, socketId);
+    }
+    return { success: true, statusCode: 200 };
+  }
+
+  public unsubscribeFromChannelRoom(socketId: string, channelId: string): { success: boolean } {
+    const client = this.clients.get(socketId);
+    if (client) {
+      client.subscribedRooms.delete(`channel:${channelId}`);
+      this.leaveRoomInternal(`channel:${channelId}`, socketId);
+    }
+    return { success: true };
+  }
+
+  public async broadcastChannelPublication(
+    channelId: string,
+    publication: any,
+    isAuthorizedSubscriber: (accountId: string) => boolean | Promise<boolean>
+  ): Promise<void> {
+    const event = { channelId, publication };
+    for (const client of this.clients.values()) {
+      if (client.subscribedRooms.has(`channel:${channelId}`) && await isAuthorizedSubscriber(client.userId)) {
+        this.emitToSocket(client.socketId, 'channel:publication.created', event);
+      }
+    }
+    this.emit('channel:publication.created', event);
+  }
+
   /**
    * Broadcasts presence change to interested users with strict Step 04 Privacy filtering.
    */
