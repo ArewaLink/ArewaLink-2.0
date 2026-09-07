@@ -156,7 +156,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                   decoration: BoxDecoration(
                     color: ArewaColors.primary600,
                     shape: BoxShape.circle,
-                    border: Border.all(color: ArewaColors.accent500.withOpacity(0.5), width: 2),
+                    border: Border.all(color: ArewaColors.accent500.withValues(alpha: 0.5), width: 2),
                   ),
                   child: const Center(
                     child: Icon(Icons.group, color: ArewaColors.accent500, size: 36),
@@ -219,7 +219,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     title: const Text('Only Admins Can Post', style: TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 13)),
                     subtitle: const Text('Standard members cannot send messages', style: TextStyle(color: ArewaColors.darkTextMuted, fontSize: 11)),
                     value: _onlyAdminsCanPost,
-                    activeColor: ArewaColors.accent500,
+                    activeThumbColor: ArewaColors.accent500,
                     onChanged: (val) => setState(() => _onlyAdminsCanPost = val),
                   ),
                   const Divider(color: ArewaColors.darkBorder, height: 1),
@@ -227,7 +227,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     title: const Text('Only Admins Can Invite', style: TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 13)),
                     subtitle: const Text('Standard members cannot add new participants', style: TextStyle(color: ArewaColors.darkTextMuted, fontSize: 11)),
                     value: _onlyAdminsCanInvite,
-                    activeColor: ArewaColors.accent500,
+                    activeThumbColor: ArewaColors.accent500,
                     onChanged: (val) => setState(() => _onlyAdminsCanInvite = val),
                   ),
                   const Divider(color: ArewaColors.darkBorder, height: 1),
@@ -235,7 +235,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     title: const Text('Only Admins Can Edit Info', style: TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 13)),
                     subtitle: const Text('Lock group name, icon and description', style: TextStyle(color: ArewaColors.darkTextMuted, fontSize: 11)),
                     value: _onlyAdminsCanEditInfo,
-                    activeColor: ArewaColors.accent500,
+                    activeThumbColor: ArewaColors.accent500,
                     onChanged: (val) => setState(() => _onlyAdminsCanEditInfo = val),
                   ),
                 ],
@@ -309,9 +309,9 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: isOwner
-                              ? ArewaColors.accent500.withOpacity(0.2)
+                              ? ArewaColors.accent500.withValues(alpha: 0.2)
                               : isAdmin
-                                  ? ArewaColors.primary600.withOpacity(0.3)
+                                  ? ArewaColors.primary600.withValues(alpha: 0.3)
                                   : Colors.transparent,
                           borderRadius: BorderRadius.circular(ArewaRadius.sm),
                           border: Border.all(

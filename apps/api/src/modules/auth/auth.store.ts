@@ -76,6 +76,9 @@ import {
   StatusType,
   StatusVisibility,
   StatusLifecycle,
+  GlobalSearchResponse,
+  GlobalSearchScope,
+  GlobalSearchResult,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -1218,11 +1221,11 @@ export class AuthStore {
           ...block,
           blockedUser: blockedProfile
             ? {
-                userId: blockedProfile.userId,
-                handle: blockedProfile.handle,
-                fullName: blockedProfile.fullName,
-                avatarUrl: blockedProfile.avatarUrl,
-              }
+              userId: blockedProfile.userId,
+              handle: blockedProfile.handle,
+              fullName: blockedProfile.fullName,
+              avatarUrl: blockedProfile.avatarUrl,
+            }
             : undefined,
         });
       }
@@ -1298,7 +1301,7 @@ export class AuthStore {
 
       const handleMatch = profile.handle.toLowerCase().includes(cleanQuery);
       const nameMatch = profile.fullName.toLowerCase().includes(cleanQuery);
-      
+
       const normalizedPhoneQuery = CryptoService.normalizeNigerianPhone(cleanQuery);
       const phoneMatch =
         profile.privacy.phoneNumberVisibility !== PrivacyVisibility.NOBODY &&
@@ -3015,8 +3018,8 @@ export class AuthStore {
     const memberIds: string[] = Array.isArray(dto.memberUserIds)
       ? dto.memberUserIds
       : Array.isArray((dto as any).participantIds)
-      ? (dto as any).participantIds
-      : [];
+        ? (dto as any).participantIds
+        : [];
     const uniqueMemberIds: string[] = Array.from(new Set<string>(memberIds)).filter((id) => id !== creatorId);
 
     if (uniqueMemberIds.length > 500) {
@@ -4184,6 +4187,78 @@ export class AuthStore {
   // ============================================================================
   // Step 13 Methods: Ephemeral Status / Stories
   // ============================================================================
+
+  // ============================================================================
+  // Step 14 Methods: Authorized Global Search & Discovery
+  // ============================================================================
+
+  public globalSearch(
+    callerId: string,
+    query: string,
+    scope: GlobalSearchScope = 'all',
+    limit: number = 20,
+    offset: number = 0
+  ): { success: boolean; data?: GlobalSearchResponse; error?: string; statusCode?: number } {
+    const normalizedQuery = query.trim().toLowerCase().replace(/^@/, '');
+    if (normalizedQuery.length < 2) {
+      return { success: false, error: 'Search query must contain at least 2 characters', statusCode: 400 };
+    }
+
+    const safeLimit = Math.min(Math.max(1, limit), 50);
+    const safeOffset = Math.max(0, offset);
+    const results: GlobalSearchResult[] = [];
+
+    if (scope === 'all' || scope === 'users') {
+      const users = this.searchDiscoverableUsers(callerId, normalizedQuery, 100, 1).users;
+      for (const user of users) {
+        const handleExact = user.handle.toLowerCase() === normalizedQuery;
+        const nameExact = user.fullName.toLowerCase() === normalizedQuery;
+        results.push({ kind: 'user', user, score: handleExact ? 100 : nameExact ? 90 : user.handle.toLowerCase().startsWith(normalizedQuery) ? 75 : 60 });
+      }
+    }
+
+    const accessibleConversations = this.getUserConversations(callerId);
+    if (scope === 'all' || scope === 'conversations' || scope === 'groups') {
+      for (const conversation of accessibleConversations) {
+        const isGroup = conversation.type === ConversationType.GROUP;
+        if (scope === 'groups' && !isGroup) continue;
+        if (scope === 'conversations' && isGroup) continue;
+        const haystack = [conversation.title, conversation.description, conversation.otherParticipant?.fullName, conversation.otherParticipant?.handle]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!haystack.includes(normalizedQuery)) continue;
+        results.push({ kind: isGroup ? 'group' : 'conversation', conversation, score: conversation.title.toLowerCase().startsWith(normalizedQuery) ? 85 : 55 });
+      }
+    }
+
+    if (scope === 'all' || scope === 'messages') {
+      for (const conversation of accessibleConversations) {
+        const messageIds = this.conversationMessages.get(conversation.id) || [];
+        for (const messageId of messageIds) {
+          const message = this.messages.get(messageId);
+          if (!message || message.isDeleted || message.deletedFor?.includes(callerId)) continue;
+          const content = message.content.trim();
+          if (!content || !content.toLowerCase().includes(normalizedQuery)) continue;
+          const sender = this.profiles.get(message.senderId);
+          results.push({
+            kind: 'message',
+            message: { id: message.id, conversationId: message.conversationId, senderId: message.senderId, senderHandle: sender?.handle, content, type: message.type, createdAt: message.createdAt },
+            conversation: { id: conversation.id, type: conversation.type, title: conversation.title },
+            score: content.toLowerCase().startsWith(normalizedQuery) ? 70 : 45,
+          });
+        }
+      }
+    }
+
+    results.sort((left, right) => right.score - left.score || this.searchResultTimestamp(right).localeCompare(this.searchResultTimestamp(left)));
+    const page = results.slice(safeOffset, safeOffset + safeLimit);
+    return { success: true, data: { results: page, total: results.length, limit: safeLimit, offset: safeOffset, hasMore: safeOffset + safeLimit < results.length }, statusCode: 200 };
+  }
+
+  private searchResultTimestamp(result: GlobalSearchResult): string {
+    if (result.kind === 'user') return result.user.lastSeenAt || '';
+    if (result.kind === 'message') return result.message.createdAt;
+    return result.conversation.updatedAt;
+  }
 
   public createStatus(userId: string, dto: CreateStatusDTO): { success: boolean; status?: Status; error?: string; statusCode?: number } {
     const account = this.accounts.get(userId);

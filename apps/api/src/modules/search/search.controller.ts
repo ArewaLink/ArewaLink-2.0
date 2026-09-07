@@ -1,0 +1,66 @@
+import {
+    ApiErrorEnvelope,
+    ApiResponseEnvelope,
+    GlobalSearchQuery,
+    GlobalSearchResponse,
+    GlobalSearchScope,
+} from '../../../../../packages/shared-types/src/index.ts';
+import { AuthGuard } from '../auth/auth.guard.ts';
+import { CryptoService } from '../auth/crypto.service.ts';
+import { SearchService } from './search.service.ts';
+
+export class SearchController {
+    constructor(private searchService: SearchService = new SearchService()) { }
+
+    private createMeta() {
+        return { timestamp: new Date().toISOString(), requestId: `req_${CryptoService.randomBytesHex(6)}` };
+    }
+
+    /** GET /api/v1/search?q=...&scope=...&limit=...&offset=... */
+    async search(
+        authHeader: string | undefined,
+        query: string,
+        scope?: GlobalSearchScope,
+        limit?: number,
+        offset?: number
+    ): Promise<ApiResponseEnvelope<GlobalSearchResponse> | ApiErrorEnvelope> {
+        const auth = AuthGuard.authenticate(authHeader);
+        if (!auth.authenticated || !auth.user) return auth.error!;
+
+        const validScopes: GlobalSearchScope[] = ['all', 'users', 'conversations', 'messages', 'groups'];
+        if (scope && !validScopes.includes(scope)) {
+            return {
+                success: false,
+                statusCode: 400,
+                error: { code: 'SEARCH_VALIDATION_ERROR', message: 'Unsupported search scope' },
+                meta: this.createMeta(),
+            };
+        }
+
+        const request: GlobalSearchQuery = { query, scope, limit, offset };
+        const result = await this.searchService.search(auth.user.userId, request);
+        if (!result.success || !result.data) {
+            return {
+                success: false,
+                statusCode: result.statusCode || 400,
+                error: { code: 'SEARCH_VALIDATION_ERROR', message: result.error || 'Search failed' },
+                meta: this.createMeta(),
+            };
+        }
+
+        return {
+            success: true,
+            statusCode: 200,
+            data: result.data,
+            meta: {
+                ...this.createMeta(),
+                pagination: {
+                    offset: result.data.offset,
+                    limit: result.data.limit,
+                    total: result.data.total,
+                    hasMore: result.data.hasMore,
+                },
+            },
+        };
+    }
+}

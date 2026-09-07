@@ -285,7 +285,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() {
-                    _messages.removeWhere((m) => m.id === msg.id);
+                    _messages.removeWhere((m) => m.id == msg.id);
                   });
                 },
               ),
@@ -417,7 +417,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: hasReacted ? ArewaColors.primary600.withOpacity(0.4) : Colors.transparent,
+                          color: hasReacted ? ArewaColors.primary600.withValues(alpha: 0.4) : Colors.transparent,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(emoji, style: const TextStyle(fontSize: 22)),
@@ -745,7 +745,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         }
       },
       child: Container(
-        color: isSelected ? ArewaColors.primary600.withOpacity(0.15) : Colors.transparent,
+                          color: isSelected ? ArewaColors.primary600.withValues(alpha: 0.15) : Colors.transparent,
         margin: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
           mainAxisAlignment: msg.isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
@@ -768,7 +768,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: msg.isDeleted
-                      ? ArewaColors.darkCard.withOpacity(0.6)
+                        ? ArewaColors.darkCard.withValues(alpha: 0.6)
                       : (msg.isMe ? ArewaColors.primary600 : ArewaColors.darkCard),
                   borderRadius: BorderRadius.only(
                     topLeft: const Radius.circular(16),
@@ -778,8 +778,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   border: Border.all(
                     color: msg.isDeleted
-                        ? ArewaColors.darkBorder.withOpacity(0.4)
-                        : (msg.isMe ? ArewaColors.primary500.withOpacity(0.3) : ArewaColors.darkBorder),
+                        ? ArewaColors.darkBorder.withValues(alpha: 0.4)
+                        : (msg.isMe ? ArewaColors.primary500.withValues(alpha: 0.3) : ArewaColors.darkBorder),
                     width: 1,
                   ),
                 ),
@@ -815,7 +815,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.25),
+                          color: Colors.black.withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(6),
                           border: const Border(
                             left: BorderSide(color: ArewaColors.accent500, width: 3),
@@ -877,7 +877,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         Text(
                           timeStr,
                           style: TextStyle(
-                            color: msg.isMe ? ArewaColors.accent100.withOpacity(0.8) : ArewaColors.darkTextMuted,
+                            color: msg.isMe ? ArewaColors.accent100.withValues(alpha: 0.8) : ArewaColors.darkTextMuted,
                             fontSize: 11,
                           ),
                         ),
@@ -895,8 +895,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             color: msg.status == MessageStatusMobile.read
                                 ? ArewaColors.accent500
                                 : (msg.status == MessageStatusMobile.delivered
-                                    ? ArewaColors.accent100.withOpacity(0.9)
-                                    : ArewaColors.accent100.withOpacity(0.6)),
+                                    ? ArewaColors.accent100.withValues(alpha: 0.9)
+                                    : ArewaColors.accent100.withValues(alpha: 0.6)),
                           ),
                         ],
                       ],
@@ -918,7 +918,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: hasReacted
-                                      ? ArewaColors.primary600.withOpacity(0.5)
+                                      ? ArewaColors.primary600.withValues(alpha: 0.5)
                                       : ArewaColors.darkBackground,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(

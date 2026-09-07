@@ -37,6 +37,8 @@ import { WebAuthModal } from '../auth/WebAuthModal.tsx';
 import { WebProfileView } from '../profile/WebProfileView.tsx';
 import { WebContactsView } from '../contacts/WebContactsView.tsx';
 import { WebChatView } from '../chat/WebChatView.tsx';
+import { GlobalSearchView } from '../search/GlobalSearchView.tsx';
+import { GlobalSearchResult } from '../../../../packages/shared-types/src/index.ts';
 import { WebNotificationsCenter } from '../notifications/WebNotificationsCenter.tsx';
 import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
@@ -50,7 +52,7 @@ export type WebNavigationTab =
   | 'settings';
 
 export const WebApplicationShell: React.FC = () => {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, tokens, isAuthenticated, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<WebNavigationTab>('conversations');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -63,6 +65,12 @@ export const WebApplicationShell: React.FC = () => {
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
 
   const currentUserId = user?.id || 'a1111111-1111-4111-8111-111111111111';
+  const authHeader = tokens?.accessToken ? `Bearer ${tokens.accessToken}` : undefined;
+
+  const handleSearchResult = (result: GlobalSearchResult) => {
+    setSearchQuery('');
+    setActiveTab(result.kind === 'user' ? 'contacts' : 'conversations');
+  };
 
   React.useEffect(() => {
     try {
@@ -79,51 +87,50 @@ export const WebApplicationShell: React.FC = () => {
     icon: React.ReactNode;
     badgeCount?: number;
   }> = [
-    {
-      id: 'conversations',
-      label: 'Chats & Messages',
-      icon: <MessageSquare className="w-4 h-4" />,
-      badgeCount: 3,
-    },
-    {
-      id: 'notifications',
-      label: 'Alert Center',
-      icon: <Bell className="w-4 h-4" />,
-      badgeCount: unreadNotifCount > 0 ? unreadNotifCount : undefined,
-    },
-    {
-      id: 'contacts',
-      label: 'Contacts',
-      icon: <Users className="w-4 h-4" />,
-    },
-    {
-      id: 'groups',
-      label: 'Groups & Channels',
-      icon: <Compass className="w-4 h-4" />,
-      badgeCount: 1,
-    },
-    {
-      id: 'calls',
-      label: 'Calls & Meetings',
-      icon: <Phone className="w-4 h-4" />,
-    },
-    {
-      id: 'profile',
-      label: 'Identity & Profile',
-      icon: <User className="w-4 h-4" />,
-    },
-    {
-      id: 'settings',
-      label: 'Settings & Security',
-      icon: <Settings className="w-4 h-4" />,
-    },
-  ];
+      {
+        id: 'conversations',
+        label: 'Chats & Messages',
+        icon: <MessageSquare className="w-4 h-4" />,
+        badgeCount: 3,
+      },
+      {
+        id: 'notifications',
+        label: 'Alert Center',
+        icon: <Bell className="w-4 h-4" />,
+        badgeCount: unreadNotifCount > 0 ? unreadNotifCount : undefined,
+      },
+      {
+        id: 'contacts',
+        label: 'Contacts',
+        icon: <Users className="w-4 h-4" />,
+      },
+      {
+        id: 'groups',
+        label: 'Groups & Channels',
+        icon: <Compass className="w-4 h-4" />,
+        badgeCount: 1,
+      },
+      {
+        id: 'calls',
+        label: 'Calls & Meetings',
+        icon: <Phone className="w-4 h-4" />,
+      },
+      {
+        id: 'profile',
+        label: 'Identity & Profile',
+        icon: <User className="w-4 h-4" />,
+      },
+      {
+        id: 'settings',
+        label: 'Settings & Security',
+        icon: <Settings className="w-4 h-4" />,
+      },
+    ];
 
   return (
     <div
-      className={`min-h-[680px] rounded-2xl border border-[#24322B] flex flex-col overflow-hidden transition-colors ${
-        isDarkMode ? 'bg-[#0F1411] text-[#F0F4F2]' : 'bg-[#F8FAF9] text-[#141D18]'
-      }`}
+      className={`min-h-[680px] rounded-2xl border border-[#24322B] flex flex-col overflow-hidden transition-colors ${isDarkMode ? 'bg-[#0F1411] text-[#F0F4F2]' : 'bg-[#F8FAF9] text-[#141D18]'
+        }`}
     >
       {/* Auth Modal */}
       <WebAuthModal
@@ -137,9 +144,8 @@ export const WebApplicationShell: React.FC = () => {
 
       {/* Top Application Bar */}
       <header
-        className={`h-14 px-4 border-b flex items-center justify-between gap-4 select-none ${
-          isDarkMode ? 'bg-[#161E1A] border-[#24322B]' : 'bg-white border-[#E2E8E5]'
-        }`}
+        className={`h-14 px-4 border-b flex items-center justify-between gap-4 select-none ${isDarkMode ? 'bg-[#161E1A] border-[#24322B]' : 'bg-white border-[#E2E8E5]'
+          }`}
       >
         <div className="flex items-center gap-3">
           <button
@@ -167,7 +173,7 @@ export const WebApplicationShell: React.FC = () => {
         </div>
 
         {/* Global Search */}
-        <div className="hidden sm:block max-w-md w-full">
+        <div className="relative hidden sm:block max-w-md w-full">
           <Input
             isSearch
             placeholder="Search conversations, contacts, or messages (⌘K)..."
@@ -175,6 +181,12 @@ export const WebApplicationShell: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             onClear={() => setSearchQuery('')}
             className="!h-8 !text-xs"
+          />
+          <GlobalSearchView
+            query={searchQuery}
+            authHeader={isAuthenticated ? authHeader : undefined}
+            onClear={() => setSearchQuery('')}
+            onSelect={handleSearchResult}
           />
         </div>
 
@@ -212,11 +224,10 @@ export const WebApplicationShell: React.FC = () => {
           {/* Notifications */}
           <button
             onClick={() => setIsNotificationsDrawerOpen(!isNotificationsDrawerOpen)}
-            className={`relative p-1.5 rounded-lg border transition-all ${
-              isNotificationsDrawerOpen
+            className={`relative p-1.5 rounded-lg border transition-all ${isNotificationsDrawerOpen
                 ? 'border-[#0F5A38] bg-[#0F5A38]/30 text-[#D4AF37]'
                 : 'border-[#24322B] text-[#9AAFA5] hover:text-white hover:bg-[#1E2823]'
-            }`}
+              }`}
             aria-label="View notifications"
           >
             <Bell className="w-4 h-4" />
@@ -256,9 +267,8 @@ export const WebApplicationShell: React.FC = () => {
       <div className="flex-1 flex overflow-hidden">
         {/* Navigation Sidebar */}
         <aside
-          className={`w-64 border-r flex flex-col justify-between p-3 select-none transition-all ${
-            isDarkMode ? 'bg-[#161E1A] border-[#24322B]' : 'bg-white border-[#E2E8E5]'
-          } ${isMobileMenuOpen ? 'block fixed inset-y-0 left-0 z-40' : 'hidden md:flex'}`}
+          className={`w-64 border-r flex flex-col justify-between p-3 select-none transition-all ${isDarkMode ? 'bg-[#161E1A] border-[#24322B]' : 'bg-white border-[#E2E8E5]'
+            } ${isMobileMenuOpen ? 'block fixed inset-y-0 left-0 z-40' : 'hidden md:flex'}`}
         >
           {/* Nav Items */}
           <div className="space-y-1">
@@ -274,11 +284,10 @@ export const WebApplicationShell: React.FC = () => {
                     setActiveTab(item.id);
                     setIsMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition-all ${
-                    isActive
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition-all ${isActive
                       ? 'bg-[#0F5A38] text-white shadow-sm'
                       : 'text-[#9AAFA5] hover:text-white hover:bg-[#1C2722]'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-3">
                     <span className={isActive ? 'text-[#D4AF37]' : ''}>{item.icon}</span>
@@ -286,11 +295,10 @@ export const WebApplicationShell: React.FC = () => {
                   </div>
                   {item.badgeCount && (
                     <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                        isActive
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${isActive
                           ? 'bg-[#D4AF37] text-[#141D18] font-bold'
                           : 'bg-[#0F5A38]/30 text-[#419E70] border border-[#0F5A38]/50'
-                      }`}
+                        }`}
                     >
                       {item.badgeCount}
                     </span>
@@ -326,14 +334,14 @@ export const WebApplicationShell: React.FC = () => {
                 {activeTab === 'conversations'
                   ? 'Messaging & Discussions'
                   : activeTab === 'contacts'
-                  ? 'Contacts & Identity Directory'
-                  : activeTab === 'groups'
-                  ? 'Groups & Community Channels'
-                  : activeTab === 'calls'
-                  ? 'WebRTC Voice & Video Calls'
-                  : activeTab === 'profile' || activeTab === 'settings'
-                  ? 'Personal Account & Identity'
-                  : 'Platform Settings & Privacy'}
+                    ? 'Contacts & Identity Directory'
+                    : activeTab === 'groups'
+                      ? 'Groups & Community Channels'
+                      : activeTab === 'calls'
+                        ? 'WebRTC Voice & Video Calls'
+                        : activeTab === 'profile' || activeTab === 'settings'
+                          ? 'Personal Account & Identity'
+                          : 'Platform Settings & Privacy'}
               </h1>
             </div>
 
@@ -352,17 +360,17 @@ export const WebApplicationShell: React.FC = () => {
                   variant="primary"
                   size="sm"
                   leftIcon={<Plus className="w-3.5 h-3.5" />}
-                  onClick={() => {}}
+                  onClick={() => { }}
                 >
                   {activeTab === 'conversations'
                     ? 'New Chat'
                     : activeTab === 'contacts'
-                    ? 'Add Contact'
-                    : activeTab === 'groups'
-                    ? 'Create Group'
-                    : activeTab === 'calls'
-                    ? 'Start Call'
-                    : 'Edit Profile'}
+                      ? 'Add Contact'
+                      : activeTab === 'groups'
+                        ? 'Create Group'
+                        : activeTab === 'calls'
+                          ? 'Start Call'
+                          : 'Edit Profile'}
                 </Button>
               )}
             </div>

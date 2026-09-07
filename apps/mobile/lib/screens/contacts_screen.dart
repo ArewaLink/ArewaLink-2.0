@@ -675,7 +675,7 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
                     const Text('Reason Category:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<ReportCategoryMobile>(
-                      value: selectedCategory,
+                      initialValue: selectedCategory,
                       isExpanded: true,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),

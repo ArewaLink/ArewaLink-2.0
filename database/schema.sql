@@ -139,7 +139,9 @@ CREATE INDEX IF NOT EXISTS idx_sessions_device_id ON device_sessions(user_id, de
 CREATE INDEX IF NOT EXISTS idx_sessions_refresh_token ON device_sessions(refresh_token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON device_sessions(user_id, is_revoked, expires_at);
 
--- 4. Users Table (Legacy Compatibility View / Alias)
+-- 4. Users Table (Legacy Compatibility Storage)
+-- The canonical identity root is accounts. This table is retained for
+-- compatibility only and is not referenced by current-domain foreign keys.
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     phone_number VARCHAR(20) UNIQUE NOT NULL,
@@ -164,8 +166,9 @@ CREATE TABLE IF NOT EXISTS conversations (
     title VARCHAR(100),
     description VARCHAR(500),
     avatar_url TEXT,
-    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
-    owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_by UUID REFERENCES accounts(id) ON DELETE SET NULL,
+    owner_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
+    direct_key VARCHAR(128),
     status VARCHAR(30) DEFAULT 'active' NOT NULL,
     settings JSONB DEFAULT '{"onlyAdminsCanPost": false, "onlyAdminsCanInvite": false, "onlyAdminsCanEditInfo": false}'::jsonb NOT NULL,
     last_message_id UUID,
@@ -182,12 +185,12 @@ CREATE INDEX IF NOT EXISTS idx_conversations_status ON conversations(status);
 CREATE TABLE IF NOT EXISTS conversation_members (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     role conversation_member_role DEFAULT 'member' NOT NULL,
     joined_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP NOT NULL,
     left_at TIMESTAMPTZ,
     status VARCHAR(30) DEFAULT 'active' NOT NULL,
-    invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    invited_by UUID REFERENCES accounts(id) ON DELETE SET NULL,
     last_read_message_id UUID,
     is_muted BOOLEAN DEFAULT false NOT NULL,
     UNIQUE(conversation_id, user_id)
@@ -202,10 +205,11 @@ CREATE INDEX IF NOT EXISTS idx_conv_members_role ON conversation_members(convers
 CREATE TABLE IF NOT EXISTS messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    sender_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    sender_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
     content TEXT NOT NULL,
     type message_type DEFAULT 'text' NOT NULL,
     status message_status DEFAULT 'sent' NOT NULL,
+    client_message_id VARCHAR(100),
     reply_to_id UUID REFERENCES messages(id) ON DELETE SET NULL,
     is_edited BOOLEAN DEFAULT false NOT NULL,
     edited_at TIMESTAMPTZ,
@@ -228,7 +232,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_id);
 -- 5. Audit Logs Table
 CREATE TABLE IF NOT EXISTS audit_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    actor_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
     action VARCHAR(100) NOT NULL,
     target_type VARCHAR(50) NOT NULL,
     target_id VARCHAR(100),

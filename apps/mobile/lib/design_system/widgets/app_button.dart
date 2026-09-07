@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'design_system/tokens.dart';
+import '../tokens.dart';
 
 class AppButton extends StatelessWidget {
   final String text;

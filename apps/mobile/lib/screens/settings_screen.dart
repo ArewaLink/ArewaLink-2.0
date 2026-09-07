@@ -196,7 +196,7 @@ class SettingsScreen extends StatelessWidget {
           subtitle: isDark ? 'Dark Mode (Sahel Night)' : 'Light Mode (Desert Sun)',
           trailing: Switch(
             value: isDark,
-            activeColor: ArewaColors.primary500,
+            activeThumbColor: ArewaColors.primary500,
             onChanged: (_) => onToggleTheme(),
           ),
           onTap: onToggleTheme,

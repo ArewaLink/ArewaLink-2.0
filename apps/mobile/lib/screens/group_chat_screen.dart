@@ -151,7 +151,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 decoration: BoxDecoration(
                   color: ArewaColors.primary600,
                   shape: BoxShape.circle,
-                  border: Border.all(color: ArewaColors.accent500.withOpacity(0.3)),
+                  border: Border.all(color: ArewaColors.accent500.withValues(alpha: 0.3)),
                 ),
                 child: const Center(
                   child: Icon(Icons.group, color: ArewaColors.accent500, size: 18),

@@ -77,6 +77,7 @@ AREWALINK/
 For comprehensive architectural specifications, refer to the `docs/` directory:
 - [Master Specification](docs/AREWALINK_MASTER_SPEC.md)
 - [Canonical Master Roadmap](docs/AREWALINK_MASTER_ROADMAP.md)
+- [Global Search Specification](docs/SEARCH_SPECIFICATION.md)
 - [System Architecture](docs/ARCHITECTURE.md)
 - [Design System & Tokens](docs/DESIGN_SYSTEM.md)
 - [Database Specification](docs/DATABASE.md)
@@ -90,7 +91,7 @@ For comprehensive architectural specifications, refer to the `docs/` directory:
 ---
 
 ## 6. Current Step Status
-- **Verified Checkpoint:** `d0160b0` on `main`
+- **Verified Checkpoint:** `86d7ab8` on `main`
 - **Current Implementation:** STEPS 01–13 — COMPLETED / VERIFIED
 - **Next Authorized Step:** STEP 14 — Global Search & Discovery
 - **Roadmap Authority:** [AREWALINK_MASTER_ROADMAP.md](docs/AREWALINK_MASTER_ROADMAP.md)

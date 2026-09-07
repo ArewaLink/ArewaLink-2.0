@@ -226,7 +226,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                   ),
                 ),
                 value: _readReceipts,
-                activeColor: ArewaColors.primary500,
+                activeThumbColor: ArewaColors.primary500,
                 onChanged: (val) {
                   setState(() => _readReceipts = val);
                   _savePrivacy();

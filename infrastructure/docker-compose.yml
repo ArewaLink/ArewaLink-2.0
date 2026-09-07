@@ -7,15 +7,15 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-arewalink_app}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-local_dev_password_change_in_production}
-      POSTGRES_DB: ${DB_NAME:-arewalink_db}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+      POSTGRES_DB: ${DB_NAME:-arewalink_v2_db}
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-arewalink_app} -d ${DB_NAME:-arewalink_db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-arewalink_app} -d ${DB_NAME:-arewalink_v2_db}"]
       interval: 10s
       timeout: 5s
       retries: 5

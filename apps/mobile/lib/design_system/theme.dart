@@ -26,7 +26,7 @@ class ArewaLinkTheme {
       scrolledUnderElevation: 1,
       centerTitle: false,
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       color: ArewaColors.lightCard,
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -67,7 +67,7 @@ class ArewaLinkTheme {
       scrolledUnderElevation: 1,
       centerTitle: false,
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       color: ArewaColors.darkCard,
       elevation: 0,
       shape: RoundedRectangleBorder(

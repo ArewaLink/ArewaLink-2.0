@@ -4,6 +4,7 @@ import 'design_system/tokens.dart';
 import 'screens/settings_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/chat_list_screen.dart';
+import 'screens/global_search_screen.dart';
 
 void main() {
   runApp(const ArewaLinkApp());
@@ -107,7 +108,10 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.search),
-            onPressed: () {},
+            tooltip: 'Global Search',
+            onPressed: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const GlobalSearchScreen()));
+            },
           ),
           IconButton(
             icon: const Icon(Icons.more_vert),
