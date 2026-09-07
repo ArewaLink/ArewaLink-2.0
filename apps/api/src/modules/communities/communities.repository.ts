@@ -1,5 +1,5 @@
 import { AuthStore } from '../auth/auth.store.ts';
-import { CommunityListQuery, CreateCommunityDTO, UpdateCommunityDTO } from '../../../../../packages/shared-types/src/index.ts';
+import { CommunityListQuery, CommunityGovernanceSettingsDTO, CommunityModerationAction, CommunityRole, CreateCommunityDTO, UpdateCommunityDTO } from '../../../../../packages/shared-types/src/index.ts';
 
 export interface CommunityRepository {
     create(ownerId: string, dto: CreateCommunityDTO): Promise<any>;
@@ -10,6 +10,11 @@ export interface CommunityRepository {
     removeMember(id: string, actorId: string, accountId: string): Promise<any>;
     membership(id: string, accountId: string): Promise<any>;
     members(id: string, viewerId: string): Promise<any>;
+    assignMemberRole(id: string, actorId: string, accountId: string, role: CommunityRole): Promise<any>;
+    removeMemberRole(id: string, actorId: string, accountId: string): Promise<any>;
+    moderateMember(id: string, actorId: string, accountId: string, action: CommunityModerationAction, reason?: string): Promise<any>;
+    governanceConfig(id: string, viewerId: string): Promise<any>;
+    moderationHistory(id: string, viewerId: string): Promise<any>;
     addGroup(id: string, actorId: string, conversationId: string): Promise<any>;
     removeGroup(id: string, actorId: string, conversationId: string): Promise<any>;
     groups(id: string, viewerId: string): Promise<any>;
@@ -25,6 +30,11 @@ export class InMemoryCommunityRepository implements CommunityRepository {
     async removeMember(id: string, actorId: string, accountId: string) { return this.store.removeCommunityMember(id, actorId, accountId); }
     async membership(id: string, accountId: string) { return this.store.getCommunityMembership(id, accountId); }
     async members(id: string, viewerId: string) { return this.store.listCommunityMembers(id, viewerId); }
+    async assignMemberRole(id: string, actorId: string, accountId: string, role: CommunityRole) { return this.store.assignCommunityMemberRole(id, actorId, accountId, role); }
+    async removeMemberRole(id: string, actorId: string, accountId: string) { return this.store.removeCommunityMemberRole(id, actorId, accountId); }
+    async moderateMember(id: string, actorId: string, accountId: string, action: CommunityModerationAction, reason?: string) { return this.store.moderateCommunityMember(id, actorId, accountId, action, reason); }
+    async governanceConfig(id: string, viewerId: string) { return this.store.getCommunityGovernanceConfig(id, viewerId); }
+    async moderationHistory(id: string, viewerId: string) { return this.store.getCommunityModerationHistory(id, viewerId); }
     async addGroup(id: string, actorId: string, conversationId: string) { return this.store.associateCommunityGroup(id, actorId, conversationId); }
     async removeGroup(id: string, actorId: string, conversationId: string) { return this.store.removeCommunityGroup(id, actorId, conversationId); }
     async groups(id: string, viewerId: string) { return this.store.listCommunityGroups(id, viewerId); }

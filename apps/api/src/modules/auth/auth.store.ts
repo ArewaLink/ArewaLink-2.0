@@ -90,6 +90,11 @@ import {
   Community,
   CommunityMember,
   CommunityGroup,
+  CommunityRole,
+  CommunityModerationState,
+  CommunityModerationAction,
+  CommunityGovernanceConfig,
+  CommunityModerationRecord,
   CreateCommunityDTO,
   UpdateCommunityDTO,
   CommunityListQuery,
@@ -169,6 +174,8 @@ export class AuthStore {
   private communities: Map<string, Community> = new Map();
   private communityMembers: Map<string, CommunityMember> = new Map();
   private communityGroups: Map<string, CommunityGroup> = new Map();
+  private communityGovernanceConfig: Map<string, CommunityGovernanceConfig> = new Map();
+  private communityModerationRecords: Map<string, CommunityModerationRecord[]> = new Map();
 
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
@@ -4248,64 +4255,167 @@ export class AuthStore {
     const now = new Date().toISOString();
     const community: Community = { id: `community_${CryptoService.randomUUID()}`, slug, ownerId, name, description: dto.description?.trim(), avatarUrl: dto.avatarUrl, visibility: dto.visibility || 'public', status: 'active', createdAt: now, updatedAt: now, memberCount: 1, groupCount: 0, isMember: true };
     this.communities.set(community.id, community);
-    this.communityMembers.set(`${community.id}:${ownerId}`, { communityId: community.id, accountId: ownerId, state: 'active', joinedAt: now, updatedAt: now });
+    this.communityMembers.set(`${community.id}:${ownerId}`, { communityId: community.id, accountId: ownerId, role: 'owner', state: 'active', moderationState: 'active', joinedAt: now, updatedAt: now });
+    this.communityGovernanceConfig.set(community.id, { communityId: community.id, whoMayModerate: 'owner_admin_moderator', moderatorsMayRemoveMembers: false, adminsMayManageModerators: true, createdAt: now, updatedAt: now });
+    this.communityModerationRecords.set(community.id, []);
     return { success: true, community, statusCode: 201 };
   }
 
-  public getCommunity(communityId: string, viewerId?: string): { success: boolean; community?: Community; error?: string; statusCode?: number } {
-    const community = this.communities.get(communityId);
-    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
-    if (community.visibility === 'private' && community.ownerId !== viewerId && this.getCommunityMembership(communityId, viewerId || '')?.state !== 'active') return { success: false, error: 'Community is private', statusCode: 403 };
-    if (viewerId && this.isBlockedBidirectional(community.ownerId, viewerId)) return { success: false, error: 'Community is unavailable', statusCode: 403 };
-    return { success: true, community: this.decorateCommunity(community, viewerId) };
+  private getCommunityRoleRank(role: CommunityRole): number {
+    switch (role) {
+      case 'owner': return 4;
+      case 'admin': return 3;
+      case 'moderator': return 2;
+      default: return 1;
+    }
   }
 
-  public listCommunities(viewerId: string, query: CommunityListQuery = {}): { success: boolean; communities: Community[]; total: number; limit: number; offset: number; hasMore: boolean } {
-    const term = query.query?.trim().toLowerCase() || '';
-    const limit = Math.min(Math.max(1, query.limit || 20), 50);
-    const offset = Math.max(0, query.offset || 0);
-    const matches = [...this.communities.values()].filter((community) => community.status === 'active' && community.visibility === 'public' && (!term || `${community.name} ${community.slug} ${community.description || ''}`.toLowerCase().includes(term))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
-    const page = matches.slice(offset, offset + limit).map((community) => this.decorateCommunity(community, viewerId));
-    return { success: true, communities: page, total: matches.length, limit, offset, hasMore: offset + limit < matches.length };
+  private getCommunityMemberRole(communityId: string, accountId: string): CommunityRole {
+    return this.communityMembers.get(`${communityId}:${accountId}`)?.role || 'member';
   }
 
-  public updateCommunity(communityId: string, ownerId: string, dto: UpdateCommunityDTO): { success: boolean; community?: Community; error?: string; statusCode?: number } {
-    const community = this.communities.get(communityId);
-    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
-    if (community.ownerId !== ownerId) return { success: false, error: 'Only the owner can update this community', statusCode: 403 };
-    if (dto.name !== undefined) community.name = dto.name.trim();
-    if (dto.description !== undefined) community.description = dto.description.trim();
-    if (dto.avatarUrl !== undefined) community.avatarUrl = dto.avatarUrl;
-    if (dto.visibility !== undefined) community.visibility = dto.visibility;
-    community.updatedAt = new Date().toISOString();
-    return { success: true, community: this.decorateCommunity(community, ownerId), statusCode: 200 };
+  private getModeratorAccessLevel(actorRole: CommunityRole, targetRole: CommunityRole): boolean {
+    return this.getCommunityRoleRank(actorRole) > this.getCommunityRoleRank(targetRole);
   }
 
-  public addCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; member?: CommunityMember; error?: string; statusCode?: number } {
+  public getCommunityGovernanceConfig(communityId: string, viewerId: string): { success: boolean; config?: CommunityGovernanceConfig; error?: string; statusCode?: number } {
     const community = this.communities.get(communityId);
     if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
-    if (community.ownerId !== actorId) return { success: false, error: 'Only the owner can manage membership', statusCode: 403 };
-    if (!this.accounts.has(accountId) || this.accounts.get(accountId)!.status !== AccountStatus.ACTIVE) return { success: false, error: 'Account is not active', statusCode: 404 };
-    if (this.isBlockedBidirectional(community.ownerId, accountId)) return { success: false, error: 'Account is unavailable', statusCode: 403 };
+    const member = this.communityMembers.get(`${communityId}:${viewerId}`);
+    if (!member && community.ownerId !== viewerId) return { success: false, error: 'Community access required', statusCode: 403 };
+    const config = this.communityGovernanceConfig.get(communityId) || { communityId, whoMayModerate: 'owner_admin_moderator', moderatorsMayRemoveMembers: false, adminsMayManageModerators: true, createdAt: community.createdAt, updatedAt: community.updatedAt };
+    return { success: true, config, statusCode: 200 };
+  }
+
+  public getCommunityModerationHistory(communityId: string, viewerId: string): { success: boolean; records?: CommunityModerationRecord[]; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    const actorRole = this.getCommunityMemberRole(communityId, viewerId);
+    if (community.ownerId !== viewerId && actorRole !== 'admin' && actorRole !== 'moderator') return { success: false, error: 'Moderation history unavailable', statusCode: 403 };
+    return { success: true, records: [...(this.communityModerationRecords.get(communityId) || [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), statusCode: 200 };
+  }
+
+  public assignCommunityMemberRole(communityId: string, actorId: string, accountId: string, role: CommunityRole): { success: boolean; member?: CommunityMember; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (accountId === community.ownerId) return { success: false, error: 'Owner role is protected', statusCode: 403 };
+    if (actorId === accountId) return { success: false, error: 'Self role changes are not allowed', statusCode: 403 };
+    const actorMember = this.communityMembers.get(`${communityId}:${actorId}`);
+    const targetMember = this.communityMembers.get(`${communityId}:${accountId}`);
+    if (!actorMember || actorMember.state !== 'active') return { success: false, error: 'Actor is not an active community member', statusCode: 403 };
+    if (!targetMember || targetMember.state !== 'active') return { success: false, error: 'Target membership is not active', statusCode: 404 };
+
+    const actorRole = actorMember.role;
+    const targetRole = targetMember.role;
+    if (actorRole === 'member' || actorRole === 'moderator') return { success: false, error: 'Insufficient role to manage community roles', statusCode: 403 };
+    if (actorRole === 'admin' && (role === 'owner' || role === 'admin')) return { success: false, error: 'Admins may only assign moderator or member roles', statusCode: 403 };
+    if (this.getCommunityRoleRank(role) >= this.getCommunityRoleRank(actorRole)) return { success: false, error: 'A lower role cannot assign a role at or above its own level', statusCode: 403 };
+    if (this.getCommunityRoleRank(targetRole) > this.getCommunityRoleRank(actorRole)) return { success: false, error: 'A lower role cannot modify a higher role', statusCode: 403 };
+    if (role === 'member' && targetRole === 'owner') return { success: false, error: 'Owner role is protected', statusCode: 403 };
+
     const now = new Date().toISOString();
-    const key = `${communityId}:${accountId}`;
-    const existing = this.communityMembers.get(key);
-    const member = existing || { communityId, accountId, state: 'active' as const, joinedAt: now, updatedAt: now };
-    member.state = 'active'; member.updatedAt = now;
-    this.communityMembers.set(key, member);
-    if (!existing) community.memberCount += 1;
-    return { success: true, member: { ...member }, statusCode: existing ? 200 : 201 };
+    targetMember.role = role;
+    targetMember.updatedAt = now;
+    return { success: true, member: { ...targetMember }, statusCode: 200 };
   }
 
-  public removeCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; error?: string; statusCode?: number } {
+  public removeCommunityMemberRole(communityId: string, actorId: string, accountId: string): { success: boolean; role?: CommunityRole; error?: string; statusCode?: number } {
     const community = this.communities.get(communityId);
-    if (!community) return { success: false, error: 'Community not found', statusCode: 404 };
-    if (community.ownerId !== actorId && actorId !== accountId) return { success: false, error: 'Only the owner or member can leave', statusCode: 403 };
-    const member = this.communityMembers.get(`${communityId}:${accountId}`);
-    if (!member) return { success: true, statusCode: 200 };
-    if (member.state === 'active') community.memberCount = Math.max(0, community.memberCount - 1);
-    member.state = 'left'; member.updatedAt = new Date().toISOString();
-    return { success: true, statusCode: 200 };
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (accountId === community.ownerId) return { success: false, error: 'Owner role is protected', statusCode: 403 };
+    const actorMember = this.communityMembers.get(`${communityId}:${actorId}`);
+    const targetMember = this.communityMembers.get(`${communityId}:${accountId}`);
+    if (!actorMember || actorMember.state !== 'active') return { success: false, error: 'Actor is not an active community member', statusCode: 403 };
+    if (!targetMember || targetMember.state !== 'active') return { success: false, error: 'Target membership is not active', statusCode: 404 };
+    if (actorMember.role !== 'owner' && actorMember.role !== 'admin') return { success: false, error: 'Insufficient role to remove privileges', statusCode: 403 };
+    if (this.getCommunityRoleRank(targetMember.role) >= this.getCommunityRoleRank(actorMember.role)) return { success: false, error: 'Higher or equal roles cannot be demoted', statusCode: 403 };
+    const previous = targetMember.role;
+    targetMember.role = 'member';
+    targetMember.updatedAt = new Date().toISOString();
+    return { success: true, role: previous, statusCode: 200 };
+  }
+
+  public moderateCommunityMember(communityId: string, actorId: string, accountId: string, action: CommunityModerationAction, reason?: string): { success: boolean; member?: CommunityMember; record?: CommunityModerationRecord; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (accountId === community.ownerId) return { success: false, error: 'Owner is protected from moderation', statusCode: 403 };
+    const actorMember = this.communityMembers.get(`${communityId}:${actorId}`);
+    const targetMember = this.communityMembers.get(`${communityId}:${accountId}`);
+    if (!actorMember || actorMember.state !== 'active') return { success: false, error: 'Actor is not an active community member', statusCode: 403 };
+    if (!targetMember) return { success: false, error: 'Target membership is not active', statusCode: 404 };
+    if (actorId === accountId) return { success: false, error: 'Self moderation is not permitted', statusCode: 403 };
+
+    const actorRole = actorMember.role;
+    const targetRole = targetMember.role;
+    if (actorRole === 'member') return { success: false, error: 'Members cannot moderate other members', statusCode: 403 };
+    if (this.getCommunityRoleRank(targetRole) > this.getCommunityRoleRank(actorRole)) return { success: false, error: 'A lower role cannot moderate a higher role', statusCode: 403 };
+    if (action !== 'reinstate' && targetMember.state !== 'active') return { success: false, error: 'Target membership is not active', statusCode: 404 };
+    if (action === 'reinstate' && targetMember.state !== 'removed' && targetMember.state !== 'active') return { success: false, error: 'Target membership is not reinstatable', statusCode: 404 };
+
+    const config = this.communityGovernanceConfig.get(communityId) || { communityId, whoMayModerate: 'owner_admin_moderator', moderatorsMayRemoveMembers: false, adminsMayManageModerators: true, createdAt: community.createdAt, updatedAt: community.updatedAt };
+    const previousState = targetMember.moderationState || 'active';
+    const invalidTransition = (state: CommunityModerationState) => previousState === state;
+
+    let nextState: CommunityModerationState = previousState;
+    if (action === 'mute') {
+      if (actorRole === 'moderator' && targetRole === 'admin') return { success: false, error: 'Moderators cannot moderate admins', statusCode: 403 };
+      if (invalidTransition('muted')) return { success: false, error: 'Member is already muted', statusCode: 409 };
+      nextState = 'muted';
+    } else if (action === 'unmute') {
+      if (invalidTransition('active')) return { success: false, error: 'Member is already active', statusCode: 409 };
+      if (previousState !== 'muted') return { success: false, error: 'Member is not muted', statusCode: 409 };
+      nextState = 'active';
+    } else if (action === 'suspend') {
+      if (invalidTransition('suspended')) return { success: false, error: 'Member is already suspended', statusCode: 409 };
+      if (actorRole === 'moderator' && targetRole === 'admin') return { success: false, error: 'Moderators cannot moderate admins', statusCode: 403 };
+      nextState = 'suspended';
+    } else if (action === 'unsuspend') {
+      if (invalidTransition('active')) return { success: false, error: 'Member is already active', statusCode: 409 };
+      if (previousState !== 'suspended') return { success: false, error: 'Member is not suspended', statusCode: 409 };
+      nextState = 'active';
+    } else if (action === 'remove') {
+      if (actorRole === 'moderator' && !config.moderatorsMayRemoveMembers) return { success: false, error: 'Moderators are not allowed to remove members', statusCode: 403 };
+      if (actorRole === 'admin' && targetRole === 'owner') return { success: false, error: 'Admin cannot moderate owner', statusCode: 403 };
+      if (invalidTransition('removed')) return { success: false, error: 'Member is already removed', statusCode: 409 };
+      nextState = 'removed';
+      targetMember.state = 'removed';
+    } else if (action === 'reinstate') {
+      if (actorRole === 'moderator' && targetRole === 'admin') return { success: false, error: 'Moderators cannot moderate admins', statusCode: 403 };
+      if (previousState === 'active') return { success: false, error: 'Member is already active', statusCode: 409 };
+      nextState = 'active';
+      targetMember.state = 'active';
+    } else {
+      return { success: false, error: 'Unsupported moderation action', statusCode: 400 };
+    }
+
+    const now = new Date().toISOString();
+    targetMember.moderationState = nextState;
+    targetMember.updatedAt = now;
+
+    if (action === 'remove' && targetMember.state === 'removed') {
+      const communityRecord = this.communities.get(communityId);
+      if (communityRecord) communityRecord.memberCount = Math.max(0, communityRecord.memberCount - 1);
+    }
+    if (action === 'reinstate' && nextState === 'active') {
+      const communityRecord = this.communities.get(communityId);
+      if (communityRecord) communityRecord.memberCount += 1;
+    }
+
+    const record: CommunityModerationRecord = {
+      id: `mod_${CryptoService.randomUUID()}`,
+      communityId,
+      actorAccountId: actorId,
+      targetAccountId: accountId,
+      action,
+      reason: reason?.trim() || undefined,
+      previousState,
+      resultingState: nextState,
+      createdAt: now,
+    };
+    const records = this.communityModerationRecords.get(communityId) || [];
+    records.push(record);
+    this.communityModerationRecords.set(communityId, records);
+    return { success: true, member: { ...targetMember }, record, statusCode: 200 };
   }
 
   public getCommunityMembership(communityId: string, accountId: string): CommunityMember | undefined {
@@ -5353,6 +5463,8 @@ export class AuthStore {
     this.communities.clear();
     this.communityMembers.clear();
     this.communityGroups.clear();
+    this.communityGovernanceConfig.clear();
+    this.communityModerationRecords.clear();
     this.phoneToId.clear();
     this.handleToId.clear();
     this.emailToId.clear();
