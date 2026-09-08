@@ -104,6 +104,16 @@ export class ContactsService {
   }
 
   /**
+   * Privacy-safe contact matching from device contact candidates.
+   */
+  public matchContactCandidates(
+    currentUserId: string,
+    candidates: Array<{ phoneNumber: string; fullName?: string }>
+  ): { hasMatch: boolean; matches: Array<{ userId: string; username: string; normalized: string; displayName: string; avatarUrl?: string; bio?: string; statusMessage?: string; isVerified?: boolean }>; ignoredCount: number } {
+    return this.store.matchContactCandidates(currentUserId, candidates);
+  }
+
+  /**
    * Sends connection invitation request
    */
   public sendConnectionRequest(

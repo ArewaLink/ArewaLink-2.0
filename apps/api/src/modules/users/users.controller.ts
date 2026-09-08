@@ -125,5 +125,113 @@ export class UsersController {
 
     return this.usersService.requestAccountDeletion(auth.user.userId, dto);
   }
+
+  async checkUsernameAvailability(authHeader: string | undefined, username: string) {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: this.usersService.checkUsernameAvailability(username),
+      meta: {
+        timestamp: new Date().toISOString(),
+        requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+      },
+    };
+  }
+
+  async claimUsername(authHeader: string | undefined, username: string) {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    const res = this.usersService.claimUsername(auth.user.userId, username);
+    if (!res.success) {
+      return {
+        success: false,
+        statusCode: 409,
+        error: {
+          code: res.errorCode || 'USERNAME_UPDATE_FAILED',
+          message: res.message || 'Username could not be claimed',
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+          requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+        },
+      };
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: res.data,
+      meta: {
+        timestamp: new Date().toISOString(),
+        requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+      },
+    };
+  }
+
+  async discoverByUsername(authHeader: string | undefined, username: string) {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    const target = this.usersService.getPublicUsernameProfile(username);
+    if (!target) {
+      return {
+        success: false,
+        statusCode: 404,
+        error: {
+          code: 'USER_NOT_FOUND',
+          message: 'No public account found for this username',
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+          requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+        },
+      };
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: target,
+      meta: {
+        timestamp: new Date().toISOString(),
+        requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+      },
+    };
+  }
+
+  async discoverByQrPayload(authHeader: string | undefined, payload: string) {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    const validated = this.usersService.validateQrDiscoveryPayload(payload);
+    if (!validated.valid) {
+      return {
+        success: false,
+        statusCode: 400,
+        error: {
+          code: 'MALFORMED_QR',
+          message: validated.error || 'Malformed QR payload',
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+          requestId: `req_${Math.random().toString(16).slice(2, 10)}`,
+        },
+      };
+    }
+
+    return this.discoverByUsername(authHeader, validated.username!);
+  }
 }
 

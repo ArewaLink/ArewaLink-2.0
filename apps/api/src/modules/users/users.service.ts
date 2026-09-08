@@ -416,5 +416,34 @@ export class UsersService {
       },
     };
   }
+
+  public normalizeUsername(username: string): string {
+    return this.store.normalizeUsername(username);
+  }
+
+  public checkUsernameAvailability(username: string): { available: boolean; normalized: string; reason?: 'AVAILABLE' | 'USERNAME_TAKEN' | 'RESERVED_USERNAME' | 'INVALID_USERNAME' } {
+    return this.store.checkUsernameAvailability(username);
+  }
+
+  public claimUsername(userId: string, username: string): {
+    success: boolean;
+    data?: { userId: string; username: string; normalized: string };
+    errorCode?: 'ACCOUNT_NOT_FOUND' | 'INVALID_USERNAME' | 'RESERVED_USERNAME' | 'USERNAME_TAKEN';
+    message?: string;
+  } {
+    return this.store.claimUsername(userId, username);
+  }
+
+  public getPublicUsernameProfile(username: string) {
+    return this.store.getPublicUsernameProfile(username);
+  }
+
+  public generateQrDiscoveryPayload(username: string): string {
+    return this.store.generateQrDiscoveryPayload(username);
+  }
+
+  public validateQrDiscoveryPayload(payload: string): { valid: boolean; username?: string; normalized?: string; error?: string } {
+    return this.store.validateQrDiscoveryPayload(payload);
+  }
 }
 

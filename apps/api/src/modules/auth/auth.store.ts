@@ -209,6 +209,18 @@ export class AuthStore {
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
   private emailToId: Map<string, string> = new Map(); // lowercase email -> accountId
+  private static readonly RESERVED_USERNAMES = new Set([
+    'admin',
+    'administrator',
+    'support',
+    'help',
+    'security',
+    'system',
+    'arewalink',
+    'official',
+    'moderator',
+    'staff',
+  ]);
 
   private constructor() {
     this.seedInitialAccounts();
@@ -644,6 +656,234 @@ export class AuthStore {
 
   public isEmailRegistered(email: string): boolean {
     return this.emailToId.has(email.toLowerCase());
+  }
+
+  public normalizeUsername(rawUsername: string): string {
+    const cleaned = (rawUsername ?? '').trim().replace(/^@/, '').toLowerCase();
+    const compact = cleaned.replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+    return compact.slice(0, 30);
+  }
+
+  public isReservedUsername(username: string): boolean {
+    const normalized = this.normalizeUsername(username);
+    return !!normalized && AuthStore.RESERVED_USERNAMES.has(normalized);
+  }
+
+  public validateUsername(username: string): { valid: boolean; normalized: string; reason?: string } {
+    const normalized = this.normalizeUsername(username);
+
+    if (!normalized) {
+      return { valid: false, normalized: '', reason: 'INVALID_USERNAME' };
+    }
+
+    if (normalized.length < 3 || normalized.length > 30) {
+      return { valid: false, normalized, reason: 'INVALID_USERNAME' };
+    }
+
+    if (!/^[a-z0-9_]+$/.test(normalized)) {
+      return { valid: false, normalized, reason: 'INVALID_USERNAME' };
+    }
+
+    if (this.isReservedUsername(normalized)) {
+      return { valid: false, normalized, reason: 'RESERVED_USERNAME' };
+    }
+
+    return { valid: true, normalized };
+  }
+
+  public checkUsernameAvailability(username: string): { available: boolean; normalized: string; reason?: 'AVAILABLE' | 'USERNAME_TAKEN' | 'RESERVED_USERNAME' | 'INVALID_USERNAME' } {
+    const validation = this.validateUsername(username);
+    if (!validation.valid) {
+      return { available: false, normalized: validation.normalized, reason: validation.reason as any };
+    }
+
+    const existing = this.handleToId.get(validation.normalized);
+    if (existing) {
+      return { available: false, normalized: validation.normalized, reason: 'USERNAME_TAKEN' };
+    }
+
+    return { available: true, normalized: validation.normalized, reason: 'AVAILABLE' };
+  }
+
+  public claimUsername(userId: string, username: string): {
+    success: boolean;
+    data?: { userId: string; username: string; normalized: string };
+    errorCode?: 'ACCOUNT_NOT_FOUND' | 'INVALID_USERNAME' | 'RESERVED_USERNAME' | 'USERNAME_TAKEN';
+    message?: string;
+  } {
+    const account = this.accounts.get(userId);
+    if (!account) {
+      return { success: false, errorCode: 'ACCOUNT_NOT_FOUND', message: 'Account not found' };
+    }
+
+    const validation = this.validateUsername(username);
+    if (!validation.valid) {
+      return {
+        success: false,
+        errorCode: validation.reason as any,
+        message: validation.reason === 'RESERVED_USERNAME' ? 'This username is reserved' : 'Username format is invalid',
+      };
+    }
+
+    const normalized = validation.normalized;
+    const currentUser = this.handleToId.get(normalized);
+    if (currentUser && currentUser !== userId) {
+      return { success: false, errorCode: 'USERNAME_TAKEN', message: 'This username is already taken' };
+    }
+
+    const previousHandle = account.handle;
+    if (previousHandle && this.handleToId.has(previousHandle)) {
+      this.handleToId.delete(previousHandle);
+    }
+
+    account.handle = normalized;
+    account.updatedAt = new Date().toISOString();
+    this.accounts.set(userId, account);
+
+    const profile = this.profiles.get(userId);
+    if (profile) {
+      profile.handle = normalized;
+      profile.updatedAt = new Date().toISOString();
+      this.profiles.set(userId, profile);
+    }
+
+    this.handleToId.set(normalized, userId);
+
+    return {
+      success: true,
+      data: {
+        userId,
+        username: normalized,
+        normalized,
+      },
+    };
+  }
+
+  public getPublicUsernameProfile(username: string): { userId: string; username: string; normalized: string; displayName: string; avatarUrl?: string; bio?: string; statusMessage?: string; isVerified?: boolean; } | undefined {
+    const normalized = this.normalizeUsername(username);
+    if (!normalized) return undefined;
+
+    const accountId = this.handleToId.get(normalized);
+    if (!accountId) return undefined;
+
+    const account = this.accounts.get(accountId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return undefined;
+
+    const profile = this.findProfileByUserId(accountId);
+    if (!profile) return undefined;
+
+    return {
+      userId: accountId,
+      username: profile.handle,
+      normalized: this.normalizeUsername(profile.handle),
+      displayName: profile.fullName,
+      avatarUrl: profile.avatarUrl,
+      bio: profile.bio,
+      statusMessage: profile.statusMessage,
+      isVerified: profile.isVerified,
+    };
+  }
+
+  public generateQrDiscoveryPayload(username: string): string {
+    const normalized = this.normalizeUsername(username);
+    return `arewalink://user/${normalized}`;
+  }
+
+  public validateQrDiscoveryPayload(payload: string): { valid: boolean; username?: string; normalized?: string; error?: string } {
+    if (!payload || typeof payload !== 'string') {
+      return { valid: false, error: 'Malformed QR payload' };
+    }
+
+    const trimmed = payload.trim();
+    if (trimmed.length > 256) {
+      return { valid: false, error: 'QR payload exceeds maximum length' };
+    }
+
+    const match = /^arewalink:\/\/user\/(.+)$/i.exec(trimmed);
+    if (!match) {
+      return { valid: false, error: 'QR payload must use the arewalink://user/<username> format' };
+    }
+
+    const normalized = this.normalizeUsername(match[1]);
+    const validation = this.validateUsername(normalized);
+    if (!validation.valid) {
+      return { valid: false, error: 'Username is not a valid public identifier' };
+    }
+
+    const accountId = this.handleToId.get(validation.normalized);
+    if (!accountId) {
+      return { valid: false, error: 'Account not found' };
+    }
+
+    const account = this.accounts.get(accountId);
+    if (!account || account.status !== AccountStatus.ACTIVE) {
+      return { valid: false, error: 'Account is inactive' };
+    }
+
+    return { valid: true, username: validation.normalized, normalized: validation.normalized };
+  }
+
+  public matchContactCandidates(
+    currentUserId: string,
+    candidates: Array<{ phoneNumber: string; fullName?: string }>
+  ): { hasMatch: boolean; matches: Array<{ userId: string; username: string; normalized: string; displayName: string; avatarUrl?: string; bio?: string; statusMessage?: string; isVerified?: boolean }>; ignoredCount: number } {
+    const matches: Array<{ userId: string; username: string; normalized: string; displayName: string; avatarUrl?: string; bio?: string; statusMessage?: string; isVerified?: boolean }> = [];
+    const seen = new Set<string>();
+    let ignoredCount = 0;
+
+    for (const candidate of candidates ?? []) {
+      const rawPhone = (candidate?.phoneNumber || '').trim();
+      if (!rawPhone) {
+        ignoredCount += 1;
+        continue;
+      }
+
+      const normalizedPhone = CryptoService.normalizeNigerianPhone(rawPhone);
+      const accountId = this.phoneToId.get(normalizedPhone);
+      if (!accountId) {
+        ignoredCount += 1;
+        continue;
+      }
+
+      if (accountId === currentUserId || seen.has(accountId)) {
+        continue;
+      }
+
+      const account = this.accounts.get(accountId);
+      if (!account || account.status !== AccountStatus.ACTIVE) {
+        ignoredCount += 1;
+        continue;
+      }
+
+      if (this.isBlockedBidirectional(currentUserId, accountId)) {
+        ignoredCount += 1;
+        continue;
+      }
+
+      const profile = this.findProfileByUserId(accountId);
+      if (!profile) {
+        ignoredCount += 1;
+        continue;
+      }
+
+      seen.add(accountId);
+      matches.push({
+        userId: profile.userId,
+        username: profile.handle,
+        normalized: this.normalizeUsername(profile.handle),
+        displayName: profile.fullName,
+        avatarUrl: profile.avatarUrl,
+        bio: profile.bio,
+        statusMessage: profile.statusMessage,
+        isVerified: profile.isVerified,
+      });
+    }
+
+    return {
+      hasMatch: matches.length > 0,
+      matches,
+      ignoredCount,
+    };
   }
 
   public updateProfile(userId: string, partial: Partial<UserProfile>): UserProfile | null {

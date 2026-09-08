@@ -9,6 +9,7 @@ import { testAuthValidator } from '../auth/validator.test.ts';
 import { testAuthService } from '../auth/auth-service.test.ts';
 import { testAuthGuard } from '../auth/auth-guard.test.ts';
 import { testUserDiscovery } from '../contacts/discovery.test.ts';
+import { testUsernameDiscovery } from '../contacts/username-discovery.test.ts';
 import { testRelationshipStateMachine } from '../contacts/relationship-state-machine.test.ts';
 import { testBlockingFoundation } from '../contacts/blocking.test.ts';
 import { testReportingFoundation } from '../contacts/reporting.test.ts';
@@ -54,6 +55,7 @@ async function runAllTests() {
     await testSessionManagementFoundation(),
     await testAccountLifecycleAndSecurity(),
     await testUserDiscovery(),
+    await testUsernameDiscovery(),
     await testRelationshipStateMachine(),
     await testBlockingFoundation(),
     await testReportingFoundation(),
