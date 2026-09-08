@@ -27,6 +27,13 @@ export const APP_CONSTANTS = {
     'application/vnd.ms-excel',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'text/plain',
-    'text/csv'
-  ],
+    'text/csv',
+  ] as const,
+  ALLOWED_FILE_MIME_TYPES: [
+    'application/octet-stream',
+    'application/zip',
+    'application/gzip',
+    'text/csv',
+    'text/plain',
+  ] as const,
 } as const;

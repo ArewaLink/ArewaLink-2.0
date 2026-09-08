@@ -148,8 +148,7 @@ export class StorageService {
       isAllowed = (APP_CONSTANTS.ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(normalizedMime);
     } else if (category === MediaCategory.FILE) {
       // General files allowed if within size and not executable MIME
-      const blockedMimes = ['application/x-msdownload', 'application/x-sh', 'text/javascript', 'application/x-executable'];
-      isAllowed = !blockedMimes.includes(normalizedMime);
+        isAllowed = (APP_CONSTANTS.ALLOWED_FILE_MIME_TYPES as readonly string[]).includes(normalizedMime);
     }
 
     if (!isAllowed) {
