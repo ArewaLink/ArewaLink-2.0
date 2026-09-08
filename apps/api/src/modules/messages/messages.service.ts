@@ -9,6 +9,7 @@ import {
   ReactMessageDTO,
   ForwardMessageDTO,
   MessageDetailsResponse,
+  SavedMessage,
   MessageReaction,
   PaginatedMessagesResult,
   RealtimeSyncResponsePayload,
@@ -228,6 +229,7 @@ export class MessagesService {
     const result = this.store.editMessage(conversationId, messageId, userId, dto);
     if (result.success && result.message) {
       this.realtime.broadcastMessageUpdated(conversationId, result.message);
+      void this.interactiveRepository.persistEdit(result.message).catch(() => {});
     }
     return result;
   }
@@ -251,6 +253,7 @@ export class MessagesService {
         result.message.deletedAt || new Date().toISOString(),
         result.message.deletedFor
       );
+      void this.interactiveRepository.persistDeletion(result.message).catch(() => {});
     }
     return result;
   }
@@ -370,5 +373,33 @@ export class MessagesService {
     userId: string
   ): { success: boolean; data?: MessageDetailsResponse; error?: string; statusCode?: number } {
     return this.store.getMessageDetails(conversationId, messageId, userId);
+  }
+
+  public pinMessage(conversationId: string, messageId: string, userId: string, pinned: boolean) {
+    const result = pinned
+      ? this.store.pinMessage(conversationId, messageId, userId)
+      : this.store.unpinMessage(conversationId, messageId, userId);
+    if (result.success) {
+      if (pinned) void this.interactiveRepository.persistPin(conversationId, messageId, userId, result.pinnedAt).catch(() => {});
+      else void this.interactiveRepository.removePin(conversationId, messageId).catch(() => {});
+      this.realtime.broadcastMessagePin(conversationId, messageId, pinned, userId, result.pinnedAt);
+    }
+    return result;
+  }
+
+  public saveMessage(conversationId: string, messageId: string, userId: string) {
+    const result = this.store.saveMessageForUser(conversationId, messageId, userId);
+    if (result.success && result.saved) void this.interactiveRepository.persistSavedMessage(result.saved).catch(() => {});
+    return result;
+  }
+
+  public unsaveMessage(messageId: string, userId: string) {
+    const result = this.store.unsaveMessage(messageId, userId);
+    if (result.success) void this.interactiveRepository.removeSavedMessage(userId, messageId).catch(() => {});
+    return result;
+  }
+
+  public getSavedMessages(userId: string): { success: boolean; saved?: SavedMessage[]; error?: string; statusCode?: number } {
+    return this.store.getSavedMessages(userId);
   }
 }

@@ -10,6 +10,7 @@ import {
   MessageReaction,
   MessageDetailsResponse,
   PaginatedMessagesResult,
+  SavedMessage,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { MessagesService } from './messages.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -692,5 +693,37 @@ export class MessagesController {
       data: result.data,
       meta: this.createMeta(),
     };
+  }
+
+  async pinMessage(authHeader: string | undefined, conversationId: string, messageId: string, pinned: boolean): Promise<ApiResponseEnvelope<{ pinned: boolean; pinnedAt?: string; pinnedBy?: string }> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    if (!conversationId || !messageId) return { success: false, statusCode: 400, error: { code: 'VALIDATION_ERROR', message: 'conversationId and messageId are required' }, meta: this.createMeta() };
+    const result = this.messagesService.pinMessage(conversationId, messageId, auth.user.userId, pinned);
+    if (!result.success) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 403 ? 'FORBIDDEN' : result.statusCode === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message: result.error || 'Failed to update pin' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: { pinned: result.pinned || false, pinnedAt: result.pinnedAt, pinnedBy: result.pinnedBy }, meta: this.createMeta() };
+  }
+
+  async saveMessage(authHeader: string | undefined, conversationId: string, messageId: string): Promise<ApiResponseEnvelope<SavedMessage> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.saveMessage(conversationId, messageId, auth.user.userId);
+    if (!result.success || !result.saved) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 403 ? 'FORBIDDEN' : result.statusCode === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message: result.error || 'Failed to save message' }, meta: this.createMeta() };
+    return { success: true, statusCode: result.statusCode || 201, data: result.saved, meta: this.createMeta() };
+  }
+
+  async unsaveMessage(authHeader: string | undefined, messageId: string): Promise<ApiResponseEnvelope<{ messageId: string }> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.unsaveMessage(messageId, auth.user.userId);
+    if (!result.success) return { success: false, statusCode: result.statusCode || 400, error: { code: 'BAD_REQUEST', message: result.error || 'Failed to unsave message' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: { messageId }, meta: this.createMeta() };
+  }
+
+  async getSavedMessages(authHeader: string | undefined): Promise<ApiResponseEnvelope<SavedMessage[]> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.getSavedMessages(auth.user.userId);
+    return { success: true, statusCode: 200, data: result.saved || [], meta: this.createMeta() };
   }
 }

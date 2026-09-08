@@ -13,6 +13,7 @@ import {
   RealtimeSyncResponsePayload,
   RealtimeMessageUpdatedEvent,
   RealtimeMessageDeletedEvent,
+  RealtimeMessagePinEvent,
   RealtimeMessageReactionEvent,
   RealtimeMessageForwardedEvent,
   MessageReaction,
@@ -618,6 +619,14 @@ export class RealtimeService {
     } else {
       // Delete for self: notify user's devices
       this.emitToUser(deletedBy, 'message:deleted', event);
+    }
+  }
+
+  public broadcastMessagePin(conversationId: string, messageId: string, pinned: boolean, pinnedBy: string, pinnedAt?: string): void {
+    const event: RealtimeMessagePinEvent = { messageId, conversationId, pinned, pinnedBy, pinnedAt };
+    this.emitToRoom(`conversation:${conversationId}`, pinned ? 'message:pinned' : 'message:unpinned', event);
+    for (const member of this.store.getConversationMembers(conversationId)) {
+      this.emitToUser(member.userId, pinned ? 'message:pinned' : 'message:unpinned', event);
     }
   }
 

@@ -225,6 +225,14 @@ export interface RealtimeMessageDeletedEvent {
   deletedFor?: string[];
 }
 
+export interface RealtimeMessagePinEvent {
+  messageId: string;
+  conversationId: string;
+  pinned: boolean;
+  pinnedBy: string;
+  pinnedAt?: string;
+}
+
 export interface RealtimeMessageReactionEvent {
   messageId: string;
   conversationId: string;

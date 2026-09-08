@@ -50,6 +50,7 @@ import {
   ForwardMessageDTO,
   MessageRecipientStatus,
   MessageDetailsResponse,
+  SavedMessage,
   APPROVED_REACTIONS,
   Notification,
   NotificationType,
@@ -178,6 +179,8 @@ export class AuthStore {
   private liveLocationLastUpdateAt: Map<string, number> = new Map();
   private polls: Map<string, Poll> = new Map();
   private pollVotes: Map<string, Map<string, Set<string>>> = new Map();
+  private pinnedMessages: Map<string, { conversationId: string; messageId: string; pinnedBy: string; pinnedAt: string }> = new Map();
+  private savedMessages: Map<string, Map<string, SavedMessage>> = new Map();
 
   // Step 13 Repositories: Ephemeral Status / Stories
   private statuses: Map<string, Status> = new Map();
@@ -1974,7 +1977,15 @@ export class AuthStore {
 
         // Attach reactions
         const reactions = this.messageReactions.get(msg.id) || [];
-        const enrichedMsg: Message = { ...msg, reactions };
+        const pin = this.pinnedMessages.get(msg.id);
+        const enrichedMsg: Message = {
+          ...msg,
+          reactions,
+          isPinned: Boolean(pin && !msg.isDeleted),
+          pinnedAt: pin?.pinnedAt,
+          pinnedBy: pin?.pinnedBy,
+          isSaved: this.savedMessages.get(callerId)?.has(msg.id) || false,
+        };
 
         // Attach populated replyTo if replyToId exists
         if (msg.replyToId) {
@@ -2145,6 +2156,7 @@ export class AuthStore {
     msg.attachments = undefined;
     msg.reactions = [];
     this.messageReactions.delete(messageId);
+    this.pinnedMessages.delete(messageId);
     msg.updatedAt = now;
 
     if (conversation.lastMessage?.id === messageId) {
@@ -2282,6 +2294,10 @@ export class AuthStore {
     const msg = this.messages.get(messageId);
     if (!msg || msg.conversationId !== conversationId) {
       return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    }
+
+    if (msg.isDeleted) {
+      return { success: false, error: 'Cannot react to a deleted message', statusCode: 400 };
     }
 
     let reactions = this.messageReactions.get(messageId) || [];
@@ -2472,6 +2488,85 @@ export class AuthStore {
    */
   public saveMessage(message: Message): void {
     this.messages.set(message.id, message);
+  }
+
+  public pinMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string
+  ): { success: boolean; pinned?: boolean; pinnedAt?: string; pinnedBy?: string; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) return { success: false, error: 'Conversation not found', statusCode: 404 };
+    if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    const member = (this.conversationMembers.get(conversationId) || []).find((entry) => entry.userId === userId);
+    const canPin = conversation.type !== ConversationType.GROUP || member?.role === ConversationMemberRole.OWNER || member?.role === ConversationMemberRole.ADMIN;
+    if (!canPin) return { success: false, error: 'Forbidden: Only group administrators can pin messages', statusCode: 403 };
+    const message = this.messages.get(messageId);
+    if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    if (message.isDeleted) return { success: false, error: 'Cannot pin a deleted message', statusCode: 400 };
+    const existing = this.pinnedMessages.get(messageId);
+    if (existing) return { success: true, pinned: true, pinnedAt: existing.pinnedAt, pinnedBy: existing.pinnedBy, statusCode: 200 };
+    const pinnedAt = new Date().toISOString();
+    this.pinnedMessages.set(messageId, { conversationId, messageId, pinnedBy: userId, pinnedAt });
+    return { success: true, pinned: true, pinnedAt, pinnedBy: userId, statusCode: 200 };
+  }
+
+  public unpinMessage(
+    conversationId: string,
+    messageId: string,
+    userId: string
+  ): { success: boolean; pinned?: boolean; error?: string; statusCode?: number } {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) return { success: false, error: 'Conversation not found', statusCode: 404 };
+    if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    const member = (this.conversationMembers.get(conversationId) || []).find((entry) => entry.userId === userId);
+    const canPin = conversation.type !== ConversationType.GROUP || member?.role === ConversationMemberRole.OWNER || member?.role === ConversationMemberRole.ADMIN;
+    if (!canPin) return { success: false, error: 'Forbidden: Only group administrators can unpin messages', statusCode: 403 };
+    const message = this.messages.get(messageId);
+    if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    this.pinnedMessages.delete(messageId);
+    return { success: true, pinned: false, statusCode: 200 };
+  }
+
+  public saveMessageForUser(
+    conversationId: string,
+    messageId: string,
+    userId: string
+  ): { success: boolean; saved?: SavedMessage; error?: string; statusCode?: number } {
+    if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    const message = this.messages.get(messageId);
+    if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    if (message.isDeleted) return { success: false, error: 'Cannot save a deleted message', statusCode: 400 };
+    let accountSaved = this.savedMessages.get(userId);
+    if (!accountSaved) {
+      accountSaved = new Map();
+      this.savedMessages.set(userId, accountSaved);
+    }
+    const existing = accountSaved.get(messageId);
+    if (existing) return { success: true, saved: { ...existing, message: { ...message, isSaved: true } }, statusCode: 200 };
+    const saved: SavedMessage = { id: CryptoService.generateUUID(), accountId: userId, messageId, conversationId, createdAt: new Date().toISOString(), message: { ...message, isSaved: true } };
+    accountSaved.set(messageId, saved);
+    return { success: true, saved, statusCode: 201 };
+  }
+
+  public unsaveMessage(
+    messageId: string,
+    userId: string
+  ): { success: boolean; error?: string; statusCode?: number } {
+    this.savedMessages.get(userId)?.delete(messageId);
+    return { success: true, statusCode: 200 };
+  }
+
+  public getSavedMessages(userId: string): { success: boolean; saved?: SavedMessage[]; error?: string; statusCode?: number } {
+    const saved = [...(this.savedMessages.get(userId)?.values() || [])].flatMap((entry) => {
+      const message = this.messages.get(entry.messageId);
+      if (!message || !this.isConversationMember(message.conversationId, userId)) return [];
+      const safeMessage = message.isDeleted
+        ? { ...message, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [], isSaved: true }
+        : { ...message, reactions: this.messageReactions.get(message.id) || [], isSaved: true };
+      return [{ ...entry, message: safeMessage }];
+    });
+    return { success: true, saved, statusCode: 200 };
   }
 
   /**
@@ -5767,6 +5862,8 @@ export class AuthStore {
     this.liveLocationLastUpdateAt.clear();
     this.polls.clear();
     this.pollVotes.clear();
+    this.pinnedMessages.clear();
+    this.savedMessages.clear();
     this.broadcastChannels.clear();
     this.channelSubscriptions.clear();
     this.channelPublications.clear();

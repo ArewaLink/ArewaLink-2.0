@@ -34,6 +34,8 @@ import {
   CheckSquare,
   Square,
   MapPin,
+  Pin,
+  Bookmark,
 } from 'lucide-react';
 import {
   Button,
@@ -461,6 +463,9 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
         );
       }
     };
+    const handleMessagePin = (event: { messageId: string; conversationId: string; pinned: boolean; pinnedBy: string; pinnedAt?: string }) => {
+      if (event.conversationId === selectedConversationId) setMessages((prev) => prev.map((m) => m.id === event.messageId ? { ...m, isPinned: event.pinned, pinnedBy: event.pinnedBy, pinnedAt: event.pinnedAt } : m));
+    };
 
     const handleMessageForwarded = (event: {
       messageIds: string[];
@@ -494,6 +499,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
     realtime.on('message:updated', handleMessageUpdated);
     realtime.on('message:deleted', handleMessageDeleted);
     realtime.on('message:reaction_updated', handleMessageReaction);
+    realtime.on('message:pinned', handleMessagePin);
+    realtime.on('message:unpinned', handleMessagePin);
     realtime.on('message:forwarded', handleMessageForwarded);
 
     return () => {
@@ -514,6 +521,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
       realtime.off('message:updated', handleMessageUpdated);
       realtime.off('message:deleted', handleMessageDeleted);
       realtime.off('message:reaction_updated', handleMessageReaction);
+      realtime.off('message:pinned', handleMessagePin);
+      realtime.off('message:unpinned', handleMessagePin);
       realtime.off('message:forwarded', handleMessageForwarded);
     };
   }, [selectedConversationId, authHeader, conversations, user]);
@@ -804,6 +813,23 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
         )
       );
     }
+  };
+
+  const handlePinMessage = async (message: Message) => {
+    if (!authHeader || !selectedConversationId) return;
+    const res = await msgController.pinMessage(authHeader, selectedConversationId, message.id, !message.isPinned);
+    if (res.success && res.data) setMessages((prev) => prev.map((m) => m.id === message.id ? { ...m, isPinned: res.data!.pinned, pinnedAt: res.data!.pinnedAt, pinnedBy: res.data!.pinnedBy } : m));
+  };
+
+  const handleSaveMessage = async (message: Message) => {
+    if (!authHeader || !selectedConversationId) return;
+    if (message.isSaved) {
+      const res = await msgController.unsaveMessage(authHeader, message.id);
+      if (res.success) setMessages((prev) => prev.map((m) => m.id === message.id ? { ...m, isSaved: false } : m));
+      return;
+    }
+    const res = await msgController.saveMessage(authHeader, selectedConversationId, message.id);
+    if (res.success) setMessages((prev) => prev.map((m) => m.id === message.id ? { ...m, isSaved: true } : m));
   };
 
   const handleForwardMessage = async (targetConversationIds: string[]) => {
@@ -1344,6 +1370,14 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                             <Info className="w-3.5 h-3.5" />
                           </button>
 
+                          <button type="button" onClick={() => handlePinMessage(msg)} className="p-1 rounded-full text-[#9AAFA5] hover:text-[#D4AF37] hover:bg-[#24322B] transition-colors" title={msg.isPinned ? 'Unpin message' : 'Pin message'}>
+                            <Pin className={`w-3.5 h-3.5 ${msg.isPinned ? 'fill-current text-[#D4AF37]' : ''}`} />
+                          </button>
+
+                          <button type="button" onClick={() => handleSaveMessage(msg)} className="p-1 rounded-full text-[#9AAFA5] hover:text-[#D4AF37] hover:bg-[#24322B] transition-colors" title={msg.isSaved ? 'Unsave message' : 'Save message'}>
+                            <Bookmark className={`w-3.5 h-3.5 ${msg.isSaved ? 'fill-current text-[#D4AF37]' : ''}`} />
+                          </button>
+
                           {/* Delete */}
                           <button
                             type="button"
@@ -1364,6 +1398,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                         } ${isDeleted ? 'opacity-70 bg-[#161E1A]/80 border-dashed' : ''}`}
                       >
                         {/* Forwarded Header Indicator */}
+                        {msg.isPinned && !isDeleted && <div className="flex items-center gap-1 text-[10px] text-[#D4AF37]"><Pin className="w-3 h-3 fill-current" /><span>Pinned</span></div>}
                         {msg.isForwarded && !isDeleted && (
                           <div className="flex items-center gap-1 text-[11px] text-[#D4AF37] italic font-medium">
                             <Share2 className="w-3 h-3" />

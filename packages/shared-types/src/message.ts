@@ -70,6 +70,10 @@ export interface Message {
   deletedAt?: string;
   deletedBy?: string;
   deletedFor?: string[]; // user IDs for whom this message is hidden (delete-for-me)
+  isPinned?: boolean;
+  pinnedAt?: string;
+  pinnedBy?: string;
+  isSaved?: boolean;
   isForwarded?: boolean;
   forwardedFromMessageId?: string;
   deliveredAt?: string;
@@ -93,6 +97,15 @@ export interface EditMessageDTO {
 
 export interface DeleteMessageDTO {
   deleteFor: 'self' | 'everyone';
+}
+
+export interface SavedMessage {
+  id: string;
+  accountId: string;
+  messageId: string;
+  conversationId: string;
+  createdAt: string;
+  message?: Message;
 }
 
 export interface ReactMessageDTO {

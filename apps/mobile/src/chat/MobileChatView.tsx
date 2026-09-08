@@ -23,6 +23,9 @@ import {
   Info,
   Lock,
   MapPin,
+  Pin,
+  Bookmark,
+  Trash2,
 } from 'lucide-react';
 import {
   Avatar,
@@ -318,6 +321,12 @@ export const MobileChatView: React.FC = () => {
     const handleMessageUpdated = (event: { messageId: string; conversationId: string; content: string; isEdited: boolean; editedAt: string; linkPreview?: Message['linkPreview'] }) => {
       if (event.conversationId === activeConvId) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, content: event.content, isEdited: event.isEdited, editedAt: event.editedAt, linkPreview: event.linkPreview } : message));
     };
+    const handleMessageDeleted = (event: { messageId: string; conversationId: string; isDeletedForEveryone: boolean; deletedBy: string; deletedAt: string }) => {
+      if (event.conversationId === activeConvId && event.isDeletedForEveryone) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, isDeleted: true, content: 'This message was deleted', attachments: undefined, reactions: [] } : message));
+    };
+    const handleMessagePin = (event: { messageId: string; conversationId: string; pinned: boolean; pinnedBy: string; pinnedAt?: string }) => {
+      if (event.conversationId === activeConvId) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, isPinned: event.pinned, pinnedBy: event.pinnedBy, pinnedAt: event.pinnedAt } : message));
+    };
 
     const handleTypingIndicator = (event: { conversationId: string; userId: string; isTyping: boolean }) => {
       if (event.conversationId === activeConvId && event.userId !== user?.userId) {
@@ -348,6 +357,9 @@ export const MobileChatView: React.FC = () => {
 
     realtime.on('message:received', handleMessageReceived);
     realtime.on('message:updated', handleMessageUpdated);
+    realtime.on('message:deleted', handleMessageDeleted);
+    realtime.on('message:pinned', handleMessagePin);
+    realtime.on('message:unpinned', handleMessagePin);
     realtime.on('message:status_update', handleStatusUpdate);
     realtime.on('message:batch_status_update', handleBatchStatusUpdate);
     realtime.on('typing:indicator', handleTypingIndicator);
@@ -363,6 +375,9 @@ export const MobileChatView: React.FC = () => {
     return () => {
       realtime.off('message:received', handleMessageReceived);
       realtime.off('message:updated', handleMessageUpdated);
+      realtime.off('message:deleted', handleMessageDeleted);
+      realtime.off('message:pinned', handleMessagePin);
+      realtime.off('message:unpinned', handleMessagePin);
       realtime.off('message:status_update', handleStatusUpdate);
       realtime.off('message:batch_status_update', handleBatchStatusUpdate);
       realtime.off('typing:indicator', handleTypingIndicator);
@@ -592,6 +607,23 @@ export const MobileChatView: React.FC = () => {
     }
   };
 
+  const handlePinMessage = async (message: Message) => {
+    if (!authHeader || !activeConvId || message.isDeleted) return;
+    const res = await msgController.pinMessage(authHeader, activeConvId, message.id, !message.isPinned);
+    if (res.success && res.data) setMessages((prev) => prev.map((item) => item.id === message.id ? { ...item, isPinned: res.data!.pinned, pinnedAt: res.data!.pinnedAt, pinnedBy: res.data!.pinnedBy } : item));
+  };
+
+  const handleSaveMessage = async (message: Message) => {
+    if (!authHeader || !activeConvId || message.isDeleted) return;
+    if (message.isSaved) {
+      const res = await msgController.unsaveMessage(authHeader, message.id);
+      if (res.success) setMessages((prev) => prev.map((item) => item.id === message.id ? { ...item, isSaved: false } : item));
+      return;
+    }
+    const res = await msgController.saveMessage(authHeader, activeConvId, message.id);
+    if (res.success) setMessages((prev) => prev.map((item) => item.id === message.id ? { ...item, isSaved: true } : item));
+  };
+
   // Search contacts for new chat
   useEffect(() => {
     if (!searchContactQuery.trim() || !authHeader) {
@@ -756,6 +788,7 @@ export const MobileChatView: React.FC = () => {
           ) : (
             messages.map((msg) => {
               const isMe = msg.senderId === user?.userId;
+              const isDeleted = msg.isDeleted;
               const time = new Date(msg.createdAt).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -773,8 +806,10 @@ export const MobileChatView: React.FC = () => {
                         : 'bg-[#161E1A] text-[#F0F4F2] rounded-bl-none border border-[#24322B]'
                     }`}
                   >
+                    {!isDeleted && <div className="flex justify-end gap-1 -mt-1 mb-1 opacity-0 group-hover:opacity-100 transition-opacity"><button type="button" onClick={() => handlePinMessage(msg)} className="p-1 text-[#9AAFA5] hover:text-[#D4AF37]" title={msg.isPinned ? 'Unpin message' : 'Pin message'}><Pin className={`w-3 h-3 ${msg.isPinned ? 'fill-current text-[#D4AF37]' : ''}`} /></button><button type="button" onClick={() => handleSaveMessage(msg)} className="p-1 text-[#9AAFA5] hover:text-[#D4AF37]" title={msg.isSaved ? 'Unsave message' : 'Save message'}><Bookmark className={`w-3 h-3 ${msg.isSaved ? 'fill-current text-[#D4AF37]' : ''}`} /></button></div>}
+                    {msg.isPinned && !isDeleted && <div className="flex items-center gap-1 text-[9px] text-[#D4AF37]"><Pin className="w-3 h-3 fill-current" />Pinned</div>}
                     {/* Attachments rendering */}
-                    {msg.attachments && msg.attachments.length > 0 && (
+                    {!isDeleted && msg.attachments && msg.attachments.length > 0 && (
                       <div className="space-y-1.5">
                         {msg.attachments.map((att) => {
                           const isImage = att.mimeType.startsWith('image/');
@@ -816,17 +851,17 @@ export const MobileChatView: React.FC = () => {
                       </div>
                     )}
 
-                    {msg.content && (
+                    {isDeleted ? <p className="italic text-white/50">This message was deleted</p> : msg.content && (
                       <p className="leading-relaxed break-words whitespace-pre-wrap">{msg.content}</p>
                     )}
-                    {msg.linkPreview?.status === 'ready' && (
+                    {!isDeleted && msg.linkPreview?.status === 'ready' && (
                       <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2">
                         <div className="text-[9px] uppercase text-[#D4AF37]">{msg.linkPreview.siteName || msg.linkPreview.domain}</div>
                         {msg.linkPreview.title && <div className="mt-1 text-xs font-semibold text-white">{msg.linkPreview.title}</div>}
                         {msg.linkPreview.description && <div className="mt-1 text-[10px] text-[#9AAFA5]">{msg.linkPreview.description}</div>}
                       </div>
                     )}
-                    {msg.poll && (
+                    {!isDeleted && msg.poll && (
                       <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2">
                         <div className="text-xs font-semibold text-white">{msg.poll.question}</div>
                         {msg.poll.options.map((option) => <button key={option.id} type="button" className="mt-1 block w-full rounded border border-[#24322B] px-2 py-1 text-left text-[10px] text-[#D2E8DD]">{option.text}</button>)}
@@ -838,6 +873,7 @@ export const MobileChatView: React.FC = () => {
                       }`}
                     >
                       <span>{time}</span>
+                      {msg.isEdited && !isDeleted && <span className="italic text-[#D4AF37]">(edited)</span>}
                       {isMe && <span>{renderReceiptIcon(msg.status)}</span>}
                     </div>
                   </div>
