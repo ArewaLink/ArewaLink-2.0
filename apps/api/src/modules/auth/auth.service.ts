@@ -18,6 +18,7 @@ import { CryptoService } from './crypto.service.ts';
 import { AuthValidator } from './auth.validator.ts';
 import { AuthStore, StoredSessionRecord } from './auth.store.ts';
 import { authEndpointLimiter } from './rate-limiter.ts';
+import { SecurityService } from '../security/security.service.ts';
 
 export interface TokenPayload {
   sub: string; // userId
@@ -225,6 +226,9 @@ export class AuthService {
 
     // 5. Establish Device Session & Tokens
     const deviceId = dto.deviceId || `dev_${CryptoService.randomBytesHex(8)}`;
+    if (this.store.isDeviceRevoked(account.id, deviceId)) {
+      return this.createErrorResponse(401, 'DEVICE_REVOKED', 'This device has been revoked. Please use an authorized device.');
+    }
     const deviceName = dto.deviceName || 'Web Client';
     const platform = dto.platform || DevicePlatform.WEB;
 
@@ -283,6 +287,10 @@ export class AuthService {
     const now = new Date().toISOString();
     if (matchedSession.isRevoked || matchedSession.expiresAt <= now) {
       return this.createErrorResponse(401, 'SESSION_EXPIRED', 'Session has expired or was revoked. Please log in again.');
+    }
+
+    if (this.store.isDeviceRevoked(matchedSession.userId, matchedSession.deviceId)) {
+      return this.createErrorResponse(401, 'DEVICE_REVOKED', 'This device has been revoked. Please use an authorized device.');
     }
 
     const account = this.store.findAccountById(matchedSession.userId);
@@ -484,6 +492,8 @@ export class AuthService {
     };
 
     this.store.createSession(storedSession);
+    void SecurityService.getInstance(this.store).registerDevice(userId, deviceId, deviceName, platform, sessionId);
+    void SecurityService.getInstance(this.store).recordEvent(userId, 'SESSION_CREATED', deviceId, sessionId, { platform });
 
     const tokenPayload: TokenPayload = {
       sub: userId,

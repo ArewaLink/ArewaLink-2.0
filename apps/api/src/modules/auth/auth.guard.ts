@@ -2,6 +2,7 @@ import { UserRole, ApiErrorEnvelope } from '../../../../../packages/shared-types
 import { CryptoService } from './crypto.service.ts';
 import { AuthStore } from './auth.store.ts';
 import { TokenPayload } from './auth.service.ts';
+import { SecurityService } from '../security/security.service.ts';
 
 export interface AuthenticatedUserContext {
   userId: string;
@@ -82,6 +83,18 @@ export class AuthGuard {
             timestamp: new Date().toISOString(),
             requestId: 'auth_guard',
           },
+        },
+      };
+    }
+
+    if (session.userId !== payload.sub || session.deviceId !== payload.deviceId || this.store.isDeviceRevoked(payload.sub, payload.deviceId)) {
+      return {
+        authenticated: false,
+        error: {
+          success: false,
+          statusCode: 401,
+          error: { code: 'DEVICE_REVOKED', message: 'This device is revoked or no longer authorized.' },
+          meta: { timestamp: new Date().toISOString(), requestId: 'auth_guard' },
         },
       };
     }

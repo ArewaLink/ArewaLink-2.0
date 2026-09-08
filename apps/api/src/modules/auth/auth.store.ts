@@ -144,6 +144,7 @@ export class AuthStore {
   private profiles: Map<string, UserProfile> = new Map(); // key: userId
   private sessions: Map<string, StoredSessionRecord> = new Map(); // key: sessionId
   private deviceKeyBundles: Map<string, DeviceKeyBundle> = new Map(); // key: bundleId
+  private revokedDevices: Set<string> = new Set(); // key: `${userId}:${deviceId}`
   private accountSettings: Map<string, UserAccountSettings> = new Map(); // key: userId
   private deactivations: Map<string, AccountDeactivationRecord> = new Map(); // key: userId
   private deletionRequests: Map<string, AccountDeletionRequestRecord> = new Map(); // key: userId
@@ -1166,6 +1167,38 @@ export class AuthStore {
         session.isRevoked = true;
         session.isActive = false;
         this.sessions.set(session.id, session);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public revokeAllDeviceSessions(userId: string, deviceId: string): number {
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (session.userId === userId && session.deviceId === deviceId && !session.isRevoked) {
+        session.isRevoked = true;
+        session.isActive = false;
+        this.sessions.set(session.id, session);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public getActiveDeviceSessionCount(userId: string, deviceId: string): number {
+    const now = new Date().toISOString();
+    return [...this.sessions.values()].filter(session => session.userId === userId && session.deviceId === deviceId && !session.isRevoked && session.expiresAt > now).length;
+  }
+
+  public markDeviceRevoked(userId: string, deviceId: string): void { this.revokedDevices.add(`${userId}:${deviceId}`); }
+  public isDeviceRevoked(userId: string, deviceId: string): boolean { return this.revokedDevices.has(`${userId}:${deviceId}`); }
+
+  public revokeDeviceKeyBundles(userId: string, deviceId: string, revokedAt: string): number {
+    let count = 0;
+    for (const bundle of this.deviceKeyBundles.values()) {
+      if (bundle.userId === userId && bundle.deviceId === deviceId && bundle.status === 'active') {
+        this.revokeDeviceKeyBundle(bundle.id, revokedAt);
         count++;
       }
     }
