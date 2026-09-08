@@ -14,6 +14,7 @@ import {
   Lock,
   Download,
 } from 'lucide-react';
+import { UserRole } from '../../../../packages/shared-types/src/index.ts';
 import {
   Button,
   Input,
@@ -35,9 +36,13 @@ export type AdminTab =
   | 'system-health'
   | 'settings';
 
-export const AdminApplicationShell: React.FC = () => {
+export interface AdminApplicationShellProps {
+  role?: UserRole;
+}
+
+export const AdminApplicationShell: React.FC<AdminApplicationShellProps> = ({ role = UserRole.ADMIN }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
-  const [adminRole, setAdminRole] = useState<'superadmin' | 'moderator'>('superadmin');
+  const adminRole = role === UserRole.MODERATOR ? 'moderator' : 'superadmin';
   const [searchQuery, setSearchQuery] = useState('');
 
   const adminNav = [
@@ -98,19 +103,7 @@ export const AdminApplicationShell: React.FC = () => {
         </div>
 
         {/* Global Search & Quick Actions */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[#0F1411] px-2.5 py-1 rounded-lg border border-[#24322B]">
-            <span className="text-[11px] text-[#9AAFA5]">Role Simulator:</span>
-            <select
-              value={adminRole}
-              onChange={(e) => setAdminRole(e.target.value as 'superadmin' | 'moderator')}
-              className="bg-transparent text-xs font-semibold text-[#D4AF37] focus:outline-none cursor-pointer"
-            >
-              <option value="superadmin" className="bg-[#161E1A] text-white">Superadmin</option>
-              <option value="moderator" className="bg-[#161E1A] text-white">Moderator</option>
-            </select>
-          </div>
-
+          <div className="flex items-center gap-3">
           <div className="flex items-center gap-2 pl-2 border-l border-[#24322B]">
             <Avatar name="Kano Security Lead" size="sm" />
             <div className="hidden sm:block text-left">

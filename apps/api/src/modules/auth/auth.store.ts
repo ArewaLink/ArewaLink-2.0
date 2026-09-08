@@ -214,6 +214,8 @@ export class AuthStore {
   private phoneToId: Map<string, string> = new Map(); // normalized phone -> accountId
   private handleToId: Map<string, string> = new Map(); // lowercase handle -> accountId
   private emailToId: Map<string, string> = new Map(); // lowercase email -> accountId
+
+  public listAccounts(): UserAccount[] { return [...this.accounts.values()].map(account => ({ ...account })); }
   private static readonly RESERVED_USERNAMES = new Set([
     'admin',
     'administrator',
