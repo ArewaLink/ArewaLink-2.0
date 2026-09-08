@@ -11,6 +11,8 @@ import {
   MessageDetailsResponse,
   PaginatedMessagesResult,
   SavedMessage,
+  DisappearingMessageDuration,
+  UpdateDisappearingMessagesDTO,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { MessagesService } from './messages.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -725,5 +727,22 @@ export class MessagesController {
     if (!auth.authenticated || !auth.user) return auth.error!;
     const result = this.messagesService.getSavedMessages(auth.user.userId);
     return { success: true, statusCode: 200, data: result.saved || [], meta: this.createMeta() };
+  }
+
+  async getDisappearingPolicy(authHeader: string | undefined, conversationId: string): Promise<ApiResponseEnvelope<{ duration: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string }> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.getDisappearingPolicy(conversationId, auth.user.userId);
+    if (!result.success || result.duration === undefined) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 403 ? 'FORBIDDEN' : 'NOT_FOUND', message: result.error || 'Failed to read disappearing-message policy' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: { duration: result.duration, configuredBy: result.configuredBy, configuredAt: result.configuredAt }, meta: this.createMeta() };
+  }
+
+  async setDisappearingPolicy(authHeader: string | undefined, conversationId: string, body: UpdateDisappearingMessagesDTO): Promise<ApiResponseEnvelope<{ duration: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string }> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    if (!conversationId || !body || typeof body.duration !== 'number') return { success: false, statusCode: 400, error: { code: 'VALIDATION_ERROR', message: 'conversationId and a supported duration are required' }, meta: this.createMeta() };
+    const result = this.messagesService.setDisappearingPolicy(conversationId, auth.user.userId, body.duration);
+    if (!result.success || result.duration === undefined) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 403 ? 'FORBIDDEN' : 'BAD_REQUEST', message: result.error || 'Failed to update disappearing-message policy' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: { duration: result.duration, configuredBy: result.configuredBy, configuredAt: result.configuredAt }, meta: this.createMeta() };
   }
 }

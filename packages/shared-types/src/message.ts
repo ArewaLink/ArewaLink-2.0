@@ -74,6 +74,7 @@ export interface Message {
   pinnedAt?: string;
   pinnedBy?: string;
   isSaved?: boolean;
+  expiresAt?: string;
   isForwarded?: boolean;
   forwardedFromMessageId?: string;
   deliveredAt?: string;

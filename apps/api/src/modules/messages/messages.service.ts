@@ -48,6 +48,7 @@ export class MessagesService {
       this.realtime.broadcastMessage(conversationId, result.message);
       void this.links.enrichMessage(conversationId, result.message.id, senderId, result.message.content);
       if (result.message.poll) void this.interactiveRepository.persistPoll(result.message.poll, result.message.mentions).catch(() => {});
+      if (result.message.expiresAt) void this.interactiveRepository.persistMessageExpiry(result.message.id, result.message.expiresAt).catch(() => {});
 
       // Step 11: Dispatch notifications to conversation participants
       try {
@@ -86,7 +87,26 @@ export class MessagesService {
     cursor?: string,
     limit?: number
   ): { success: boolean; data?: PaginatedMessagesResult; error?: string; statusCode?: number } {
+    if (!this.store.isConversationMember(conversationId, callerId)) return this.store.getConversationMessages(conversationId, callerId, cursor, limit);
+    const expiredIds = this.store.expireMessagesInConversation(conversationId);
+    for (const messageId of expiredIds) {
+      const expired = this.store.getMessageById(messageId);
+      if (expired) {
+        void this.interactiveRepository.persistDeletion(expired).catch(() => {});
+        this.realtime.broadcastMessageExpired(conversationId, messageId, expired.deletedAt || new Date().toISOString());
+      }
+    }
     return this.store.getConversationMessages(conversationId, callerId, cursor, limit);
+  }
+
+  public getDisappearingPolicy(conversationId: string, userId: string) {
+    return this.store.getDisappearingPolicy(conversationId, userId);
+  }
+
+  public setDisappearingPolicy(conversationId: string, userId: string, duration: import('../../../../../packages/shared-types/src/index.ts').DisappearingMessageDuration) {
+    const result = this.store.setDisappearingPolicy(conversationId, userId, duration);
+    if (result.success && result.duration !== undefined && result.configuredAt) void this.interactiveRepository.persistDisappearingPolicy(conversationId, result.duration, userId, result.configuredAt).catch(() => {});
+    return result;
   }
 
   /**

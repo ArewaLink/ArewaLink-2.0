@@ -1,4 +1,4 @@
-import { Poll, MessageMention, SavedMessage, Message } from '../../../../../packages/shared-types/src/index.ts';
+import { Poll, MessageMention, SavedMessage, Message, DisappearingMessageDuration } from '../../../../../packages/shared-types/src/index.ts';
 
 export interface InteractiveMessageRepository {
   persistPoll(poll: Poll, mentions?: MessageMention[]): Promise<void>;
@@ -9,6 +9,8 @@ export interface InteractiveMessageRepository {
   removeSavedMessage(accountId: string, messageId: string): Promise<void>;
   persistEdit(message: Message): Promise<void>;
   persistDeletion(message: Message): Promise<void>;
+  persistDisappearingPolicy(conversationId: string, duration: DisappearingMessageDuration, accountId: string, configuredAt: string): Promise<void>;
+  persistMessageExpiry(messageId: string, expiresAt: string): Promise<void>;
 }
 
 export class InMemoryInteractiveMessageRepository implements InteractiveMessageRepository {
@@ -20,4 +22,6 @@ export class InMemoryInteractiveMessageRepository implements InteractiveMessageR
   async removeSavedMessage(): Promise<void> {}
   async persistEdit(): Promise<void> {}
   async persistDeletion(): Promise<void> {}
+  async persistDisappearingPolicy(): Promise<void> {}
+  async persistMessageExpiry(): Promise<void> {}
 }

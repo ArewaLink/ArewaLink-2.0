@@ -75,6 +75,13 @@ export enum ConversationMemberRole {
   MEMBER = 'member',
 }
 
+export enum DisappearingMessageDuration {
+  OFF = 0,
+  HOURS_24 = 86400,
+  DAYS_7 = 604800,
+  DAYS_30 = 2592000,
+}
+
 export enum MessageType {
   TEXT = 'text',
   IMAGE = 'image',

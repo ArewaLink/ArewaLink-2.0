@@ -66,6 +66,7 @@ export const MobileChatView: React.FC = () => {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [activeConv, setActiveConv] = useState<ConversationSummaryItem | null>(null);
   const [activeConvDetail, setActiveConvDetail] = useState<Conversation | null>(null);
+  const [disappearingDuration, setDisappearingDuration] = useState<DisappearingMessageDuration>(DisappearingMessageDuration.OFF);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -211,6 +212,7 @@ export const MobileChatView: React.FC = () => {
     convController.getConversationById(authHeader, activeConvId).then((res) => {
       if (res.success && res.data) {
         setActiveConvDetail(res.data);
+          setDisappearingDuration(res.data.disappearingDuration || DisappearingMessageDuration.OFF);
       }
     });
 
@@ -1230,3 +1232,19 @@ export const MobileChatView: React.FC = () => {
     </div>
   );
 };
+    const handleMessageExpired = (event: { messageId: string; conversationId: string; expiredAt: string }) => {
+      if (event.conversationId === activeConvId) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, isDeleted: true, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [], deletedAt: event.expiredAt } : message));
+    };
+  realtime.on('message:expired', handleMessageExpired);
+  realtime.off('message:expired', handleMessageExpired);
+
+  const handleDisappearingDurationChange = async (duration: DisappearingMessageDuration) => {
+    if (!authHeader || !activeConvId) return;
+    const result = await msgController.setDisappearingPolicy(authHeader, activeConvId, { duration });
+    if (result.success && result.data) {
+      setDisappearingDuration(result.data.duration);
+      setActiveConvDetail((previous) => previous ? { ...previous, disappearingDuration: result.data!.duration, disappearingConfiguredBy: result.data!.configuredBy, disappearingConfiguredAt: result.data!.configuredAt } : previous);
+    }
+  };
+            {activeConvDetail && (activeConv.type !== ConversationType.GROUP || [ConversationMemberRole.OWNER, ConversationMemberRole.ADMIN].includes(activeConvDetail.members?.find((m) => m.userId === user?.userId)?.role as ConversationMemberRole)) && <select value={disappearingDuration} onChange={(event) => handleDisappearingDurationChange(Number(event.target.value) as DisappearingMessageDuration)} className="max-w-[92px] rounded border border-[#24322B] bg-[#0F1411] px-1 py-1 text-[9px] text-[#D2E8DD]" title="Disappearing messages"><option value={DisappearingMessageDuration.OFF}>Expiry: Off</option><option value={DisappearingMessageDuration.HOURS_24}>Expiry: 24h</option><option value={DisappearingMessageDuration.DAYS_7}>Expiry: 7d</option><option value={DisappearingMessageDuration.DAYS_30}>Expiry: 30d</option></select>}
+                      {msg.expiresAt && !isDeleted && <span className="text-[#D4AF37]">expiring</span>}

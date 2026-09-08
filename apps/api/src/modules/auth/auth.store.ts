@@ -26,6 +26,7 @@ import {
   ConversationSummaryItem,
   ConversationType,
   ConversationMemberRole,
+  DisappearingMessageDuration,
   Message,
   MessageType,
   MessageStatus,
@@ -154,6 +155,7 @@ export class AuthStore {
   private messages: Map<string, Message> = new Map(); // key: messageId
   private conversationMessages: Map<string, string[]> = new Map(); // key: conversationId -> array of messageId
   private idempotencyMap: Map<string, string> = new Map(); // key: `${conversationId}:${clientMessageId}` -> messageId
+  private disappearingPolicies: Map<string, { duration: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string }> = new Map();
 
   // Step 08 Repositories: Attachments & Secure Upload Pipeline
   private attachments: Map<string, Attachment> = new Map(); // key: attachmentId
@@ -1594,6 +1596,7 @@ export class AuthStore {
     // Populate last message if any
     let lastMessage: Message | undefined = undefined;
     if (conversation.lastMessage) {
+      this.expireMessageIfNeeded(conversation.lastMessage);
       lastMessage = conversation.lastMessage;
     }
 
@@ -1601,6 +1604,9 @@ export class AuthStore {
       success: true,
       conversation: {
         ...conversation,
+        disappearingDuration: this.disappearingPolicies.get(conversationId)?.duration || DisappearingMessageDuration.OFF,
+        disappearingConfiguredBy: this.disappearingPolicies.get(conversationId)?.configuredBy,
+        disappearingConfiguredAt: this.disappearingPolicies.get(conversationId)?.configuredAt,
         members: activeMembers,
         memberCount: activeMembers.length,
         otherParticipant,
@@ -1651,6 +1657,7 @@ export class AuthStore {
       // Format last message preview
       let lastMsgSummary: ConversationSummaryItem['lastMessage'] = undefined;
       if (conv.lastMessage) {
+        this.expireMessageIfNeeded(conv.lastMessage);
         const senderProfile = this.profiles.get(conv.lastMessage.senderId);
         lastMsgSummary = {
           id: conv.lastMessage.id,
@@ -1834,6 +1841,10 @@ export class AuthStore {
     // 10. Construct and persist new message
     const now = new Date().toISOString();
     const messageId = CryptoService.generateUUID();
+    const policy = this.disappearingPolicies.get(conversationId);
+    const expiresAt = policy && policy.duration > DisappearingMessageDuration.OFF
+      ? new Date(Date.parse(now) + policy.duration * 1000).toISOString()
+      : undefined;
 
     // Link attachments
     for (const att of attachmentsToLink) {
@@ -1871,6 +1882,7 @@ export class AuthStore {
       isEdited: false,
       isDeleted: false,
       deletedFor: [],
+      expiresAt,
       createdAt: now,
       updatedAt: now,
     };
@@ -1970,6 +1982,7 @@ export class AuthStore {
     for (const msgId of selectedIds) {
       const msg = this.messages.get(msgId);
       if (msg) {
+        this.expireMessageIfNeeded(msg);
         // Filter out messages deleted for caller (Delete For Me)
         if (msg.deletedFor && msg.deletedFor.includes(callerId)) {
           continue;
@@ -2023,6 +2036,60 @@ export class AuthStore {
     return members.some((m) => m.userId === userId && (!m.status || m.status === 'active'));
   }
 
+  public getDisappearingPolicy(conversationId: string, userId: string): { success: boolean; duration?: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string; error?: string; statusCode?: number } {
+    if (!this.conversations.has(conversationId)) return { success: false, error: 'Conversation not found', statusCode: 404 };
+    if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    const policy = this.disappearingPolicies.get(conversationId);
+    return { success: true, duration: policy?.duration || DisappearingMessageDuration.OFF, configuredBy: policy?.configuredBy, configuredAt: policy?.configuredAt, statusCode: 200 };
+  }
+
+  public setDisappearingPolicy(conversationId: string, userId: string, duration: DisappearingMessageDuration): { success: boolean; duration?: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string; error?: string; statusCode?: number } {
+    if (!Object.values(DisappearingMessageDuration).filter((value) => typeof value === 'number').includes(duration)) return { success: false, error: 'Unsupported disappearing-message duration', statusCode: 400 };
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation) return { success: false, error: 'Conversation not found', statusCode: 404 };
+    if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
+    const member = (this.conversationMembers.get(conversationId) || []).find((entry) => entry.userId === userId);
+    const authorized = conversation.type !== ConversationType.GROUP || member?.role === ConversationMemberRole.OWNER || member?.role === ConversationMemberRole.ADMIN;
+    if (!authorized) return { success: false, error: 'Forbidden: Only group administrators can change disappearing-message settings', statusCode: 403 };
+    const configuredAt = new Date().toISOString();
+    this.disappearingPolicies.set(conversationId, { duration, configuredBy: userId, configuredAt });
+    conversation.updatedAt = configuredAt;
+    return { success: true, duration, configuredBy: userId, configuredAt, statusCode: 200 };
+  }
+
+  public expireMessagesInConversation(conversationId: string): string[] {
+    const expiredIds: string[] = [];
+    for (const messageId of this.conversationMessages.get(conversationId) || []) {
+      const message = this.messages.get(messageId);
+      if (message && this.expireMessageIfNeeded(message)) expiredIds.push(messageId);
+    }
+    return expiredIds;
+  }
+
+  private expireMessageIfNeeded(message: Message): boolean {
+    if (message.isDeleted || !message.expiresAt || Date.parse(message.expiresAt) > Date.now()) return false;
+    const expiredAt = message.expiresAt;
+    message.isDeleted = true;
+    message.deletedAt = expiredAt;
+    message.deletedBy = undefined;
+    message.content = 'This message was deleted';
+    message.attachments = undefined;
+    message.poll = undefined;
+    message.mentions = undefined;
+    message.reactions = [];
+    message.updatedAt = new Date().toISOString();
+    this.messageReactions.delete(message.id);
+    this.pinnedMessages.delete(message.id);
+    const conversation = this.conversations.get(message.conversationId);
+    if (conversation?.lastMessage?.id === message.id) conversation.lastMessage = { ...message };
+    return true;
+  }
+
+  public isMessageExpired(messageId: string): boolean {
+    const message = this.messages.get(messageId);
+    return !!message && this.expireMessageIfNeeded(message);
+  }
+
   /**
    * Returns a single message by ID
    */
@@ -2058,6 +2125,8 @@ export class AuthStore {
     if (msg.isDeleted) {
       return { success: false, error: 'Cannot edit a deleted message', statusCode: 400 };
     }
+
+    if (this.expireMessageIfNeeded(msg)) return { success: false, error: 'Cannot edit an expired message', statusCode: 410 };
 
     if (msg.senderId !== userId) {
       return { success: false, error: 'Forbidden: Only the message author can edit this message', statusCode: 403 };
@@ -2120,6 +2189,8 @@ export class AuthStore {
     if (!msg || msg.conversationId !== conversationId) {
       return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
     }
+
+    if (this.expireMessageIfNeeded(msg)) return { success: false, error: 'Cannot delete an expired message', statusCode: 410 };
 
     if (deleteFor === 'self') {
       msg.deletedFor = msg.deletedFor || [];
@@ -2200,6 +2271,8 @@ export class AuthStore {
       return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
     }
 
+    if (this.expireMessageIfNeeded(msg)) return { success: false, error: 'Cannot react to an expired message', statusCode: 410 };
+
     if (msg.isDeleted) {
       return { success: false, error: 'Cannot react to a deleted message', statusCode: 400 };
     }
@@ -2253,6 +2326,7 @@ export class AuthStore {
     if (!poll) return { success: false, error: 'Poll not found', statusCode: 404 };
     const message = this.messages.get(poll.messageId);
     if (!message || message.conversationId !== conversationId || !this.isConversationMember(conversationId, userId)) return { success: false, error: 'Poll access denied', statusCode: 403 };
+    if (this.expireMessageIfNeeded(message)) return { success: false, error: 'Poll message has expired', statusCode: 410 };
     if (message.isDeleted || poll.status !== 'active' || (poll.expiresAt && Date.now() >= new Date(poll.expiresAt).getTime())) { poll.status = poll.expiresAt && Date.now() >= new Date(poll.expiresAt).getTime() ? 'expired' : poll.status; return { success: false, error: 'Poll is no longer active', statusCode: 410 }; }
     const selected = [...new Set(optionIds)];
     if (!poll.allowsMultiple && selected.length !== 1) return { success: false, error: 'Single-choice polls require one option', statusCode: 400 };
@@ -2296,6 +2370,8 @@ export class AuthStore {
       return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
     }
 
+    if (this.expireMessageIfNeeded(msg)) return { success: false, error: 'Cannot remove a reaction from an expired message', statusCode: 410 };
+
     if (msg.isDeleted) {
       return { success: false, error: 'Cannot react to a deleted message', statusCode: 400 };
     }
@@ -2332,6 +2408,8 @@ export class AuthStore {
     if (!sourceMsg || sourceMsg.conversationId !== sourceConversationId) {
       return { success: false, error: 'Message not found in source conversation', statusCode: 404 };
     }
+
+    if (this.expireMessageIfNeeded(sourceMsg)) return { success: false, error: 'Cannot forward an expired message', statusCode: 410 };
 
     if (sourceMsg.isDeleted) {
       return { success: false, error: 'Cannot forward a deleted message', statusCode: 400 };
@@ -2437,6 +2515,8 @@ export class AuthStore {
       return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
     }
 
+    this.expireMessageIfNeeded(msg);
+
     const members = this.conversationMembers.get(conversationId) || [];
     const otherMembers = members.filter((m) => m.userId !== msg.senderId && (!m.status || m.status === 'active'));
 
@@ -2503,6 +2583,7 @@ export class AuthStore {
     if (!canPin) return { success: false, error: 'Forbidden: Only group administrators can pin messages', statusCode: 403 };
     const message = this.messages.get(messageId);
     if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    if (this.expireMessageIfNeeded(message)) return { success: false, error: 'Cannot pin an expired message', statusCode: 410 };
     if (message.isDeleted) return { success: false, error: 'Cannot pin a deleted message', statusCode: 400 };
     const existing = this.pinnedMessages.get(messageId);
     if (existing) return { success: true, pinned: true, pinnedAt: existing.pinnedAt, pinnedBy: existing.pinnedBy, statusCode: 200 };
@@ -2524,6 +2605,8 @@ export class AuthStore {
     if (!canPin) return { success: false, error: 'Forbidden: Only group administrators can unpin messages', statusCode: 403 };
     const message = this.messages.get(messageId);
     if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    this.expireMessageIfNeeded(message);
+    if (message.isDeleted) return { success: false, error: 'Cannot unpin an expired or deleted message', statusCode: 410 };
     this.pinnedMessages.delete(messageId);
     return { success: true, pinned: false, statusCode: 200 };
   }
@@ -2536,6 +2619,7 @@ export class AuthStore {
     if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
     const message = this.messages.get(messageId);
     if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
+    if (this.expireMessageIfNeeded(message)) return { success: false, error: 'Cannot save an expired message', statusCode: 410 };
     if (message.isDeleted) return { success: false, error: 'Cannot save a deleted message', statusCode: 400 };
     let accountSaved = this.savedMessages.get(userId);
     if (!accountSaved) {
@@ -2561,6 +2645,7 @@ export class AuthStore {
     const saved = [...(this.savedMessages.get(userId)?.values() || [])].flatMap((entry) => {
       const message = this.messages.get(entry.messageId);
       if (!message || !this.isConversationMember(message.conversationId, userId)) return [];
+      this.expireMessageIfNeeded(message);
       const safeMessage = message.isDeleted
         ? { ...message, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [], isSaved: true }
         : { ...message, reactions: this.messageReactions.get(message.id) || [], isSaved: true };
@@ -5862,6 +5947,7 @@ export class AuthStore {
     this.liveLocationLastUpdateAt.clear();
     this.polls.clear();
     this.pollVotes.clear();
+    this.disappearingPolicies.clear();
     this.pinnedMessages.clear();
     this.savedMessages.clear();
     this.broadcastChannels.clear();

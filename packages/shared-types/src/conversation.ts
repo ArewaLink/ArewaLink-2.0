@@ -1,4 +1,4 @@
-import { ConversationType, ConversationMemberRole } from './enums.ts';
+import { ConversationType, ConversationMemberRole, DisappearingMessageDuration } from './enums.ts';
 import { UserProfile } from './user.ts';
 import { Message } from './message.ts';
 
@@ -41,6 +41,13 @@ export interface Conversation {
   unreadCount?: number;
   createdAt: string;
   updatedAt: string;
+  disappearingDuration?: DisappearingMessageDuration;
+  disappearingConfiguredBy?: string;
+  disappearingConfiguredAt?: string;
+}
+
+export interface UpdateDisappearingMessagesDTO {
+  duration: DisappearingMessageDuration;
 }
 
 export interface CreateDirectConversationDTO {

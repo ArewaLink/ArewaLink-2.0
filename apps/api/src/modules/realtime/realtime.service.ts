@@ -14,6 +14,7 @@ import {
   RealtimeMessageUpdatedEvent,
   RealtimeMessageDeletedEvent,
   RealtimeMessagePinEvent,
+  RealtimeMessageExpiredEvent,
   RealtimeMessageReactionEvent,
   RealtimeMessageForwardedEvent,
   MessageReaction,
@@ -627,6 +628,14 @@ export class RealtimeService {
     this.emitToRoom(`conversation:${conversationId}`, pinned ? 'message:pinned' : 'message:unpinned', event);
     for (const member of this.store.getConversationMembers(conversationId)) {
       this.emitToUser(member.userId, pinned ? 'message:pinned' : 'message:unpinned', event);
+    }
+  }
+
+  public broadcastMessageExpired(conversationId: string, messageId: string, expiredAt: string): void {
+    const event: RealtimeMessageExpiredEvent = { messageId, conversationId, expiredAt };
+    this.emitToRoom(`conversation:${conversationId}`, 'message:expired', event);
+    for (const member of this.store.getConversationMembers(conversationId)) {
+      this.emitToUser(member.userId, 'message:expired', event);
     }
   }
 

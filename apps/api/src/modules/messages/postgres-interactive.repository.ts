@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { getDatabasePool } from '../database/database.provider.ts';
 import { InteractiveMessageRepository } from './interactive.repository.ts';
-import { MessageMention, Poll, SavedMessage, Message } from '../../../../../packages/shared-types/src/index.ts';
+import { MessageMention, Poll, SavedMessage, Message, DisappearingMessageDuration } from '../../../../../packages/shared-types/src/index.ts';
 
 export class PostgresInteractiveMessageRepository implements InteractiveMessageRepository {
   constructor(private pool: Pool = getDatabasePool()) {}
@@ -49,5 +49,13 @@ export class PostgresInteractiveMessageRepository implements InteractiveMessageR
 
   async persistDeletion(message: Message): Promise<void> {
     await this.pool.query('UPDATE messages SET is_deleted = true, deleted_at = $1, deleted_by = $2, deleted_for = $3, updated_at = $1 WHERE id = $4 AND conversation_id = $5', [message.deletedAt || null, message.deletedBy || null, message.deletedFor || [], message.id, message.conversationId]);
+  }
+
+  async persistDisappearingPolicy(conversationId: string, duration: DisappearingMessageDuration, accountId: string, configuredAt: string): Promise<void> {
+    await this.pool.query('UPDATE conversations SET disappearing_duration_seconds = $1, disappearing_configured_by = $2, disappearing_configured_at = $3, updated_at = $3 WHERE id = $4', [duration, accountId, configuredAt, conversationId]);
+  }
+
+  async persistMessageExpiry(messageId: string, expiresAt: string): Promise<void> {
+    await this.pool.query('UPDATE messages SET expires_at = $1, updated_at = $1 WHERE id = $2', [expiresAt, messageId]);
   }
 }

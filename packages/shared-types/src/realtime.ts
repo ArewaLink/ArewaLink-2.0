@@ -233,6 +233,12 @@ export interface RealtimeMessagePinEvent {
   pinnedAt?: string;
 }
 
+export interface RealtimeMessageExpiredEvent {
+  messageId: string;
+  conversationId: string;
+  expiredAt: string;
+}
+
 export interface RealtimeMessageReactionEvent {
   messageId: string;
   conversationId: string;
