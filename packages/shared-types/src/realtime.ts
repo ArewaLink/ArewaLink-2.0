@@ -211,6 +211,7 @@ export interface RealtimeMessageUpdatedEvent {
   content: string;
   isEdited: boolean;
   editedAt: string;
+  linkPreview?: import('./message.ts').LinkPreview;
 }
 
 export interface RealtimeMessageDeletedEvent {

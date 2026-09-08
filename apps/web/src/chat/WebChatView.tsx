@@ -411,12 +411,13 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
       content: string;
       isEdited: boolean;
       editedAt: string;
+      linkPreview?: Message['linkPreview'];
     }) => {
       if (event.conversationId === selectedConversationId) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === event.messageId
-              ? { ...m, content: event.content, isEdited: event.isEdited, editedAt: event.editedAt }
+              ? { ...m, content: event.content, isEdited: event.isEdited, editedAt: event.editedAt, linkPreview: event.linkPreview }
               : m
           )
         );
@@ -1449,6 +1450,13 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                               {msg.content}
                             </p>
                           )
+                        )}
+                        {msg.linkPreview && msg.linkPreview.status === 'ready' && !isDeleted && (
+                          <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2.5">
+                            <div className="text-[10px] uppercase tracking-wide text-[#D4AF37]">{msg.linkPreview.siteName || msg.linkPreview.domain}</div>
+                            {msg.linkPreview.title && <div className="mt-1 text-xs font-semibold text-white">{msg.linkPreview.title}</div>}
+                            {msg.linkPreview.description && <div className="mt-1 text-[11px] text-[#9AAFA5]">{msg.linkPreview.description}</div>}
+                          </div>
                         )}
 
                         {/* Timestamp, Edited Badge & Status Receipt */}

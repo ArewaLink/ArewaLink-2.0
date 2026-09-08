@@ -315,6 +315,10 @@ export const MobileChatView: React.FC = () => {
       }
     };
 
+    const handleMessageUpdated = (event: { messageId: string; conversationId: string; content: string; isEdited: boolean; editedAt: string; linkPreview?: Message['linkPreview'] }) => {
+      if (event.conversationId === activeConvId) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, content: event.content, isEdited: event.isEdited, editedAt: event.editedAt, linkPreview: event.linkPreview } : message));
+    };
+
     const handleTypingIndicator = (event: { conversationId: string; userId: string; isTyping: boolean }) => {
       if (event.conversationId === activeConvId && event.userId !== user?.userId) {
         setIsOtherTyping(event.isTyping);
@@ -343,6 +347,7 @@ export const MobileChatView: React.FC = () => {
     };
 
     realtime.on('message:received', handleMessageReceived);
+    realtime.on('message:updated', handleMessageUpdated);
     realtime.on('message:status_update', handleStatusUpdate);
     realtime.on('message:batch_status_update', handleBatchStatusUpdate);
     realtime.on('typing:indicator', handleTypingIndicator);
@@ -357,6 +362,7 @@ export const MobileChatView: React.FC = () => {
 
     return () => {
       realtime.off('message:received', handleMessageReceived);
+      realtime.off('message:updated', handleMessageUpdated);
       realtime.off('message:status_update', handleStatusUpdate);
       realtime.off('message:batch_status_update', handleBatchStatusUpdate);
       realtime.off('typing:indicator', handleTypingIndicator);
@@ -812,6 +818,13 @@ export const MobileChatView: React.FC = () => {
 
                     {msg.content && (
                       <p className="leading-relaxed break-words whitespace-pre-wrap">{msg.content}</p>
+                    )}
+                    {msg.linkPreview?.status === 'ready' && (
+                      <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2">
+                        <div className="text-[9px] uppercase text-[#D4AF37]">{msg.linkPreview.siteName || msg.linkPreview.domain}</div>
+                        {msg.linkPreview.title && <div className="mt-1 text-xs font-semibold text-white">{msg.linkPreview.title}</div>}
+                        {msg.linkPreview.description && <div className="mt-1 text-[10px] text-[#9AAFA5]">{msg.linkPreview.description}</div>}
+                      </div>
                     )}
                     <div
                       className={`flex items-center gap-1 text-[9.5px] ${

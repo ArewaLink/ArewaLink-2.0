@@ -27,6 +27,21 @@ export interface MessageReaction {
   createdAt: string;
 }
 
+export type LinkPreviewStatus = 'ready' | 'failed';
+
+export interface LinkPreview {
+  url: string;
+  canonicalUrl?: string;
+  title?: string;
+  description?: string;
+  imageUrl?: string;
+  siteName?: string;
+  domain: string;
+  fetchedAt: string;
+  expiresAt: string;
+  status: LinkPreviewStatus;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -37,6 +52,7 @@ export interface Message {
   status: MessageStatus;
   clientMessageId?: string;
   attachments?: MessageAttachment[];
+  linkPreview?: LinkPreview;
   reactions?: MessageReaction[];
   replyToId?: string;
   replyTo?: Message;

@@ -13,6 +13,7 @@ import { ChannelsModule } from './modules/channels/channels.module.ts';
 import { CommunitiesModule } from './modules/communities/communities.module.ts';
 import { LocationModule } from './modules/location/location.module.ts';
 import { AttachmentsModule } from './modules/attachments/attachments.module.ts';
+import { LinksModule } from './modules/links/links.module.ts';
 
 export class AppModule {
   public static readonly imports = [
@@ -31,5 +32,6 @@ export class AppModule {
     CommunitiesModule,
     LocationModule,
     AttachmentsModule,
+    LinksModule,
   ];
 }

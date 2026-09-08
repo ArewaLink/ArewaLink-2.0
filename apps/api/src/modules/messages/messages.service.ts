@@ -15,12 +15,17 @@ import {
   RealtimeMessageStatusUpdateEvent,
   RealtimeMessageBatchStatusUpdateEvent,
 } from '../../../../../packages/shared-types/src/index.ts';
+import { LinksService } from '../links/links.service.ts';
 
 export class MessagesService {
+  private links: LinksService;
+
   constructor(
     private store: AuthStore = AuthStore.getInstance(),
     private realtime: RealtimeService = RealtimeService.getInstance()
-  ) {}
+  ) {
+    this.links = new LinksService(this.store, this.realtime);
+  }
 
   /**
    * Sends a message in a conversation with server-side validation, blocking check,
@@ -36,6 +41,7 @@ export class MessagesService {
     // If message successfully created (and not deduplicated old submission), broadcast via Realtime
     if (result.success && result.message && !result.deduplicated) {
       this.realtime.broadcastMessage(conversationId, result.message);
+      void this.links.enrichMessage(conversationId, result.message.id, senderId, result.message.content);
 
       // Step 11: Dispatch notifications to conversation participants
       try {

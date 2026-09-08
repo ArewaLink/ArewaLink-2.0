@@ -577,6 +577,7 @@ export class RealtimeService {
       content: message.content,
       isEdited: message.isEdited,
       editedAt: message.editedAt || message.updatedAt,
+      linkPreview: message.linkPreview,
     };
 
     this.emitToRoom(roomId, 'message:updated', event);

@@ -5116,6 +5116,15 @@ export class AuthStore {
     return { ...session, latestLocation: session.latestLocation ? { ...session.latestLocation } : undefined };
   }
 
+  public attachLinkPreview(conversationId: string, messageId: string, senderId: string, linkPreview: import('../../../../../packages/shared-types/src/index.ts').LinkPreview): { success: boolean; message?: Message; error?: string; statusCode?: number } {
+    if (!this.isConversationMember(conversationId, senderId)) return { success: false, error: 'Conversation membership required', statusCode: 403 };
+    const message = this.messages.get(messageId);
+    if (!message || message.conversationId !== conversationId || message.senderId !== senderId) return { success: false, error: 'Message not found', statusCode: 404 };
+    message.linkPreview = { ...linkPreview };
+    message.updatedAt = new Date().toISOString();
+    return { success: true, message: { ...message, linkPreview: { ...linkPreview } }, statusCode: 200 };
+  }
+
   // Step 12 Methods: Voice & Video Calling Foundation
   // ============================================================================
 
