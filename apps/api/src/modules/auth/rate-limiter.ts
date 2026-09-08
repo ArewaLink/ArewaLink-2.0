@@ -10,6 +10,13 @@ export interface RateLimitStatus {
   resetTimeMs: number;
 }
 
+export interface RateLimitBucketResult {
+  allowed: boolean;
+  count: number;
+  remaining: number;
+  retryAfterMs: number;
+}
+
 export class RateLimiter {
   private attempts: Map<string, number[]> = new Map();
   private maxRequests: number;
@@ -48,6 +55,19 @@ export class RateLimiter {
       remaining: this.maxRequests - validTimestamps.length,
       resetTimeMs: this.windowMs,
     };
+  }
+
+  public consume(key: string, now: number = Date.now()): RateLimitBucketResult {
+    const windowStart = now - this.windowMs;
+    const valid = (this.attempts.get(key) || []).filter(timestamp => timestamp > windowStart);
+    const oldest = valid[0];
+    if (valid.length >= this.maxRequests) {
+      this.attempts.set(key, valid);
+      return { allowed: false, count: valid.length, remaining: 0, retryAfterMs: Math.max(0, oldest + this.windowMs - now) };
+    }
+    valid.push(now);
+    this.attempts.set(key, valid);
+    return { allowed: true, count: valid.length, remaining: this.maxRequests - valid.length, retryAfterMs: this.windowMs };
   }
 
   public reset(key: string): void {

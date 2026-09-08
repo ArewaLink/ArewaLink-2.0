@@ -20,10 +20,12 @@ import {
 import { LinksService } from '../links/links.service.ts';
 import { InMemoryInteractiveMessageRepository, InteractiveMessageRepository } from './interactive.repository.ts';
 import { PostgresInteractiveMessageRepository } from './postgres-interactive.repository.ts';
+import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
 
 export class MessagesService {
   private links: LinksService;
   private interactiveRepository: InteractiveMessageRepository;
+  private abuse = new AbuseControlService();
 
   constructor(
     private store: AuthStore = AuthStore.getInstance(),
@@ -47,6 +49,8 @@ export class MessagesService {
     senderId: string,
     dto: SendMessageDTO
   ): { success: boolean; message?: Message; error?: string; statusCode?: number; deduplicated?: boolean } {
+    const limit = this.abuse.check(ABUSE_POLICIES.messageSend, { accountId: senderId });
+    if (!limit.allowed) return { success: false, error: 'Message rate limit exceeded', statusCode: 429 };
     const result = this.store.sendMessage(conversationId, senderId, dto);
 
     // If message successfully created (and not deduplicated old submission), broadcast via Realtime

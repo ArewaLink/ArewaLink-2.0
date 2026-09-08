@@ -24,6 +24,7 @@ import {
 } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { InMemoryPresenceRepository, PresenceRepository, PostgresPresenceRepository } from './presence.repository.ts';
+import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
 
 export interface ConnectedClient {
   socketId: string;
@@ -61,6 +62,7 @@ export class RealtimeService {
   private typingIndicators: Map<string, TypingState> = new Map(); // "convId:userId" -> TypingState
   private store: AuthStore;
   private presenceRepository: PresenceRepository;
+  private abuse = new AbuseControlService();
   private readonly heartbeatIntervalMs = 30000;
   private readonly staleAfterMs = 90000;
   private readonly minimumHeartbeatIntervalMs = 5000;
@@ -266,6 +268,8 @@ export class RealtimeService {
     if (nowMs - client.lastActivityAt < this.minimumHeartbeatIntervalMs) {
       return { accepted: false, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs, reason: 'rate_limited' };
     }
+    const abuseLimit = this.abuse.check(ABUSE_POLICIES.realtimeHeartbeat, { sessionId: client.sessionId }, nowMs);
+    if (!abuseLimit.allowed) return { accepted: false, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs, reason: 'rate_limited' };
     client.lastActivityAt = nowMs;
     return { accepted: true, serverTime, nextHeartbeatAfterMs: this.heartbeatIntervalMs, staleAfterMs: this.staleAfterMs };
   }

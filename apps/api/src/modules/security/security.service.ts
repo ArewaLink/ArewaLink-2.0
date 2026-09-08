@@ -12,6 +12,7 @@ import { AuthStore } from '../auth/auth.store.ts';
 import { CryptoService } from '../auth/crypto.service.ts';
 import { InMemorySecurityRepository, SecurityRepository } from './security.repository.ts';
 import { PostgresSecurityRepository } from './postgres-security.repository.ts';
+import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
 
 export interface RecoveryTokenDeliveryPort { deliver(request: RecoveryRequest, token: string): Promise<boolean>; }
 export class NullRecoveryTokenDelivery implements RecoveryTokenDeliveryPort { async deliver(): Promise<boolean> { return true; } }
@@ -19,6 +20,7 @@ export class NullRecoveryTokenDelivery implements RecoveryTokenDeliveryPort { as
 export class SecurityService {
   private static instance: SecurityService;
   private constructor(private store: AuthStore, private repository: SecurityRepository, private delivery: RecoveryTokenDeliveryPort) {}
+  private abuse = new AbuseControlService();
 
   public static getInstance(store = AuthStore.getInstance()): SecurityService {
     if (!this.instance) {
@@ -84,6 +86,8 @@ export class SecurityService {
   public async startRecovery(identifier: string): Promise<ApiResponseEnvelope<RecoveryStartResult> | ApiErrorEnvelope> {
     const account = this.store.findAccountByIdentifier(identifier);
     if (!account) return this.error(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
+    const limit = this.abuse.check(ABUSE_POLICIES.recoveryStart, { accountId: account.id });
+    if (!limit.allowed) return this.error(429, 'RATE_LIMIT_EXCEEDED', 'Too many recovery requests. Please retry later.');
     const now = new Date();
     const request: RecoveryRequest = { id: CryptoService.randomUUID(), userId: account.id, state: 'verification_pending', createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + 15 * 60 * 1000).toISOString() };
     const token = CryptoService.randomBytesHex(32);
@@ -94,6 +98,8 @@ export class SecurityService {
   }
 
   public async completeRecovery(requestId: string, token: string): Promise<ApiResponseEnvelope<RecoveryRequest> | ApiErrorEnvelope> {
+    const limit = this.abuse.check(ABUSE_POLICIES.recoveryComplete, { resourceId: requestId });
+    if (!limit.allowed) return this.error(429, 'RATE_LIMIT_EXCEEDED', 'Too many recovery attempts. Please retry later.');
     const completed = await this.repository.completeRecovery(requestId, CryptoService.hashToken(token), new Date().toISOString());
     if (!completed) return this.error(409, 'RECOVERY_INVALID', 'Recovery request is invalid, expired, revoked, or already completed.');
     this.store.revokeAllUserSessions(completed.userId);

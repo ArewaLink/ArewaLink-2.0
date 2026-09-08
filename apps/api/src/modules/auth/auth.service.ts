@@ -19,6 +19,7 @@ import { AuthValidator } from './auth.validator.ts';
 import { AuthStore, StoredSessionRecord } from './auth.store.ts';
 import { authEndpointLimiter } from './rate-limiter.ts';
 import { SecurityService } from '../security/security.service.ts';
+import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
 
 export interface TokenPayload {
   sub: string; // userId
@@ -29,6 +30,7 @@ export interface TokenPayload {
 
 export class AuthService {
   private store: AuthStore;
+  private abuse = new AbuseControlService();
   private readonly ACCESS_TOKEN_TTL_SEC = 900; // 15 minutes
   private readonly REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -45,7 +47,8 @@ export class AuthService {
     userAgent: string = 'ArewaLink-Client'
   ): Promise<ApiResponseEnvelope<AuthResponse> | ApiErrorEnvelope> {
     const rateCheck = authEndpointLimiter.check(clientIp);
-    if (!rateCheck.allowed) {
+    const abuseCheck = this.abuse.check(ABUSE_POLICIES.auth, { ip: clientIp });
+    if (!rateCheck.allowed || !abuseCheck.allowed) {
       return this.createErrorResponse(
         429,
         'RATE_LIMIT_EXCEEDED',
@@ -163,7 +166,8 @@ export class AuthService {
     userAgent: string = 'ArewaLink-Client'
   ): Promise<ApiResponseEnvelope<AuthResponse> | ApiErrorEnvelope> {
     const rateCheck = authEndpointLimiter.check(clientIp);
-    if (!rateCheck.allowed) {
+    const abuseCheck = this.abuse.check(ABUSE_POLICIES.auth, { ip: clientIp });
+    if (!rateCheck.allowed || !abuseCheck.allowed) {
       return this.createErrorResponse(
         429,
         'RATE_LIMIT_EXCEEDED',
@@ -267,6 +271,9 @@ export class AuthService {
     if (!dto.refreshToken || !dto.deviceId) {
       return this.createErrorResponse(400, 'INVALID_REFRESH_REQUEST', 'Missing refresh token or deviceId');
     }
+
+    const refreshLimit = this.abuse.check(ABUSE_POLICIES.auth, { deviceId: dto.deviceId });
+    if (!refreshLimit.allowed) return this.createErrorResponse(429, 'RATE_LIMIT_EXCEEDED', 'Too many session refresh attempts. Please retry later.');
 
     const tokenHash = CryptoService.hashToken(dto.refreshToken);
 
