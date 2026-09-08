@@ -116,6 +116,9 @@ import {
   CommunityListQuery,
   SyncEvent,
   SyncBatch,
+  DeviceKeyBundle,
+  DeviceKeyBundleSummary,
+  OneTimePreKey,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -140,6 +143,7 @@ export class AuthStore {
   private accounts: Map<string, StoredAccountRecord> = new Map(); // key: accountId
   private profiles: Map<string, UserProfile> = new Map(); // key: userId
   private sessions: Map<string, StoredSessionRecord> = new Map(); // key: sessionId
+  private deviceKeyBundles: Map<string, DeviceKeyBundle> = new Map(); // key: bundleId
   private accountSettings: Map<string, UserAccountSettings> = new Map(); // key: userId
   private deactivations: Map<string, AccountDeactivationRecord> = new Map(); // key: userId
   private deletionRequests: Map<string, AccountDeletionRequestRecord> = new Map(); // key: userId
@@ -1175,6 +1179,82 @@ export class AuthStore {
       if (ipAddress) session.ipAddress = ipAddress;
       this.sessions.set(sessionId, session);
     }
+  }
+
+  public saveDeviceKeyBundle(bundle: DeviceKeyBundle): DeviceKeyBundle {
+    this.deviceKeyBundles.set(bundle.id, structuredClone(bundle));
+    return structuredClone(bundle);
+  }
+
+  public getActiveDeviceKeyBundle(userId: string, deviceId: string): DeviceKeyBundle | undefined {
+    for (const bundle of this.deviceKeyBundles.values()) {
+      if (bundle.userId === userId && bundle.deviceId === deviceId && bundle.status === 'active') {
+        const activeBundle = structuredClone(bundle);
+        activeBundle.oneTimePreKeys = activeBundle.oneTimePreKeys.filter(key => key.status === 'active');
+        return activeBundle;
+      }
+    }
+    return undefined;
+  }
+
+  public getDeviceKeyBundle(bundleId: string): DeviceKeyBundle | undefined {
+    const bundle = this.deviceKeyBundles.get(bundleId);
+    return bundle ? structuredClone(bundle) : undefined;
+  }
+
+  public getDeviceKeyBundleForDevice(userId: string, deviceId: string): DeviceKeyBundle | undefined {
+    for (const bundle of this.deviceKeyBundles.values()) {
+      if (bundle.userId === userId && bundle.deviceId === deviceId && bundle.status === 'active') return structuredClone(bundle);
+    }
+    return undefined;
+  }
+
+  public revokeDeviceKeyBundle(bundleId: string, revokedAt: string): DeviceKeyBundle | undefined {
+    const bundle = this.deviceKeyBundles.get(bundleId);
+    if (!bundle) return undefined;
+    bundle.status = 'revoked';
+    bundle.revokedAt = revokedAt;
+    bundle.updatedAt = revokedAt;
+    this.deviceKeyBundles.set(bundleId, bundle);
+    return structuredClone(bundle);
+  }
+
+  public listDeviceKeyBundleSummaries(userId: string): DeviceKeyBundleSummary[] {
+    return [...this.deviceKeyBundles.values()]
+      .filter(bundle => bundle.userId === userId)
+      .map(bundle => ({
+        bundleId: bundle.id,
+        userId: bundle.userId,
+        deviceId: bundle.deviceId,
+        version: bundle.version,
+        status: bundle.status,
+        oneTimePreKeyCount: bundle.oneTimePreKeys.filter(key => key.status === 'active').length,
+        createdAt: bundle.createdAt,
+        updatedAt: bundle.updatedAt,
+        revokedAt: bundle.revokedAt,
+      }))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public consumeOneTimePreKey(userId: string, deviceId: string, bundleId: string, preKeyId: string, consumedAt: string): OneTimePreKey | undefined {
+    const bundle = this.deviceKeyBundles.get(bundleId);
+    if (!bundle || bundle.userId !== userId || bundle.deviceId !== deviceId || bundle.status !== 'active') return undefined;
+    const preKey = bundle.oneTimePreKeys.find(key => key.id === preKeyId && key.status === 'active');
+    if (!preKey) return undefined;
+    preKey.status = 'consumed';
+    preKey.consumedAt = consumedAt;
+    this.deviceKeyBundles.set(bundleId, bundle);
+    return structuredClone(preKey);
+  }
+
+  public revokeOneTimePreKey(bundleId: string, preKeyId: string, revokedAt: string): boolean {
+    const bundle = this.deviceKeyBundles.get(bundleId);
+    const preKey = bundle?.oneTimePreKeys.find(key => key.id === preKeyId && key.status === 'active');
+    if (!preKey) return false;
+    preKey.status = 'revoked';
+    bundle!.updatedAt = revokedAt;
+    this.deviceKeyBundles.set(bundleId, bundle!);
+    return true;
   }
 
   // ============================================================================

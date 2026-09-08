@@ -32,6 +32,7 @@ import { testGlobalSearchFoundation } from '../search/search.test.ts';
 import { testPresenceHardening } from '../presence/presence.test.ts';
 import { testBroadcastChannelsFoundation } from '../channels/channels.test.ts';
 import { testCommunitiesFoundation } from '../communities/communities.test.ts';
+import { testEncryptionKeyLifecycle } from '../auth/encryption-key-lifecycle.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -73,6 +74,7 @@ async function runAllTests() {
     await testPresenceHardening(),
     await testBroadcastChannelsFoundation(),
     await testCommunitiesFoundation(),
+    await testEncryptionKeyLifecycle(),
   ];
 
   let passedCount = 0;
