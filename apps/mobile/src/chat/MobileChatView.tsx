@@ -22,6 +22,7 @@ import {
   Users,
   Info,
   Lock,
+  MapPin,
 } from 'lucide-react';
 import {
   Avatar,
@@ -42,6 +43,7 @@ import {
   MediaCategory,
   CallSession,
   CallType,
+  LiveLocationSession,
 } from '../../../../packages/shared-types/src/index.ts';
 import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
 import { MessagesModule } from '../../../api/src/modules/messages/messages.module.ts';
@@ -52,6 +54,7 @@ import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
 import { CreateGroupModal } from '../../../web/src/chat/CreateGroupModal.tsx';
 import { GroupInfoModal } from '../../../web/src/chat/GroupInfoModal.tsx';
 import { MobileActiveCallScreen } from '../calls/MobileActiveCallScreen.tsx';
+import { LocationModule } from '../../../api/src/modules/location/location.module.ts';
 
 export const MobileChatView: React.FC = () => {
   const { user, tokens } = useAuth();
@@ -92,6 +95,27 @@ export const MobileChatView: React.FC = () => {
 
   const authHeader = token ? `Bearer ${token}` : undefined;
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
+  const [liveLocation, setLiveLocation] = useState<LiveLocationSession | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const locationService = LocationModule.getService();
+
+  const startLiveLocation = () => {
+    if (!activeConvId || !navigator.geolocation || !user?.userId) { setLocationError('Location permission is unavailable.'); return; }
+    navigator.geolocation.getCurrentPosition((position) => {
+      const result = locationService.start(user.userId, { conversationId: activeConvId, durationMinutes: 30, initialLocation: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy } });
+      if (result.success && result.session) { setLiveLocation(result.session); setLocationError(null); } else setLocationError(result.error || 'Unable to share location.');
+    }, () => setLocationError('Location permission was denied.'));
+  };
+
+  const stopLiveLocation = () => { if (liveLocation && user?.userId) { locationService.end(user.userId, liveLocation.id); setLiveLocation(null); } };
+
+  useEffect(() => {
+    const started = (payload: { session?: LiveLocationSession }) => { if (payload.session?.conversationId === activeConvId && payload.session.ownerId !== user?.userId) setLiveLocation(payload.session); };
+    const updated = (payload: { session?: LiveLocationSession }) => { if (payload.session?.id === liveLocation?.id) setLiveLocation(payload.session); };
+    const ended = (payload: { sessionId?: string }) => { if (payload.sessionId === liveLocation?.id) setLiveLocation(null); };
+    realtime.on('location:started', started); realtime.on('location:updated', updated); realtime.on('location:ended', ended); realtime.on('location:expired', ended);
+    return () => { realtime.off('location:started', started); realtime.off('location:updated', updated); realtime.off('location:ended', ended); realtime.off('location:expired', ended); };
+  }, [activeConvId, user?.userId, liveLocation?.id, realtime]);
 
   const handleStartCall = async (type: CallType) => {
     if (!activeConv?.otherParticipant?.id) return;
@@ -870,6 +894,9 @@ export const MobileChatView: React.FC = () => {
               onSubmit={handleSendMessage}
               className="min-h-[52px] w-full p-2 flex items-center gap-1.5 shrink-0"
             >
+              {liveLocation && <div className="absolute -translate-y-14 left-2 right-2 flex items-center justify-between rounded-xl border border-[#D4AF37]/40 bg-[#161E1A] px-3 py-2 text-[11px]"><span className="flex items-center gap-1.5 text-[#D2E8DD]"><MapPin className="h-3.5 w-3.5 text-[#D4AF37]" />Live location active</span><button type="button" onClick={stopLiveLocation} className="text-[#FCA5A5]">Stop</button></div>}
+              {locationError && <span className="text-[9px] text-[#FCA5A5]">{locationError}</span>}
+              <button type="button" onClick={startLiveLocation} className="p-1.5 text-[#9AAFA5] hover:text-[#D4AF37] rounded-lg" title="Share live location"><MapPin className="w-4 h-4" /></button>
               <input
                 type="file"
                 ref={fileInputRef}

@@ -33,6 +33,7 @@ import {
   Share2,
   CheckSquare,
   Square,
+  MapPin,
 } from 'lucide-react';
 import {
   Button,
@@ -57,6 +58,7 @@ import {
   Conversation,
   ConversationMemberRole,
   APPROVED_REACTIONS,
+  LiveLocationSession,
 } from '../../../../packages/shared-types/src/index.ts';
 import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
 import { MessagesModule } from '../../../api/src/modules/messages/messages.module.ts';
@@ -69,6 +71,7 @@ import { ForwardMessageModal } from './ForwardMessageModal.tsx';
 import { DeleteMessageModal } from './DeleteMessageModal.tsx';
 import { MessageDetailsModal } from './MessageDetailsModal.tsx';
 import { WebVoiceRoomPanel } from '../calls/WebVoiceRoomPanel.tsx';
+import { LocationModule } from '../../../api/src/modules/location/location.module.ts';
 
 interface WebChatViewProps {
   initialTargetUserId?: string;
@@ -92,6 +95,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [discoveredUsers, setDiscoveredUsers] = useState<any[]>([]);
   const [isOtherTyping, setIsOtherTyping] = useState(false);
+  const [liveLocation, setLiveLocation] = useState<LiveLocationSession | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [otherPresence, setOtherPresence] = useState<{ status: string; lastSeenAt?: string | null }>({
     status: 'offline',
   });
@@ -105,6 +110,25 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const contactsController = ContactsModule.getController();
   const mediaController = MediaModule.getController();
   const realtime = RealtimeService.getInstance();
+  const locationService = LocationModule.getService();
+
+  const startLiveLocation = () => {
+    if (!selectedConversationId || !navigator.geolocation || !user?.userId) { setLocationError('Location permission is unavailable.'); return; }
+    navigator.geolocation.getCurrentPosition((position) => {
+      const result = locationService.start(user.userId, { conversationId: selectedConversationId, durationMinutes: 30, initialLocation: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy } });
+      if (result.success && result.session) { setLiveLocation(result.session); setLocationError(null); } else setLocationError(result.error || 'Unable to share location.');
+    }, () => setLocationError('Location permission was denied.'));
+  };
+
+  const stopLiveLocation = () => { if (liveLocation && user?.userId) { locationService.end(user.userId, liveLocation.id); setLiveLocation(null); } };
+
+  useEffect(() => {
+    const started = (payload: { session?: LiveLocationSession }) => { if (payload.session?.conversationId === selectedConversationId && payload.session.ownerId !== user?.userId) setLiveLocation(payload.session); };
+    const updated = (payload: { session?: LiveLocationSession }) => { if (payload.session?.id === liveLocation?.id) setLiveLocation(payload.session); };
+    const ended = (payload: { sessionId?: string }) => { if (payload.sessionId === liveLocation?.id) setLiveLocation(null); };
+    realtime.on('location:started', started); realtime.on('location:updated', updated); realtime.on('location:ended', ended); realtime.on('location:expired', ended);
+    return () => { realtime.off('location:started', started); realtime.off('location:updated', updated); realtime.off('location:ended', ended); realtime.off('location:expired', ended); };
+  }, [selectedConversationId, user?.userId, liveLocation?.id, realtime]);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
@@ -1602,6 +1626,9 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     onSubmit={handleSendMessage}
                     className="p-3 flex items-center gap-2 min-h-[56px] w-full"
                   >
+                    {liveLocation && <div className="absolute -translate-y-14 left-3 right-3 flex items-center justify-between rounded-xl border border-[#D4AF37]/40 bg-[#161E1A] px-3 py-2 text-xs"><span className="flex items-center gap-2 text-[#D2E8DD]"><MapPin className="h-4 w-4 text-[#D4AF37]" />Live location active</span><button type="button" onClick={stopLiveLocation} className="text-[#FCA5A5]">Stop</button></div>}
+                    {locationError && <span className="text-[10px] text-[#FCA5A5]">{locationError}</span>}
+                    <button type="button" onClick={startLiveLocation} className="p-2 text-[#9AAFA5] hover:text-[#D4AF37] rounded-lg hover:bg-[#161E1A]" title="Share live location"><MapPin className="w-4 h-4" /></button>
                     <input
                       type="file"
                       ref={fileInputRef}

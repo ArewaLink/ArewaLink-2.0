@@ -32,6 +32,7 @@ export interface ConnectedClient {
   deviceId: string;
   lastActivityAt: number;
   presenceSubscriptions: Set<string>;
+  liveLocationSubscriptions: Set<string>;
 }
 
 export interface TypingState {
@@ -168,6 +169,7 @@ export class RealtimeService {
       connectedAt: now,
       lastActivityAt: Date.now(),
       presenceSubscriptions: new Set(),
+      liveLocationSubscriptions: new Set(),
     };
 
     this.clients.set(socketId, client);
@@ -478,6 +480,37 @@ export class RealtimeService {
     const sockets = this.roomSubscriptions.get(roomId);
     if (!sockets) return;
     for (const socketId of sockets) this.emitToSocket(socketId, event, payload);
+  }
+
+  public emitToAuthorizedLiveLocation(sessionId: string, event: string, payload: any, allowTerminal = false): void {
+    const session = this.store.getLiveLocationSessionForEvent(sessionId);
+    if (!session) return;
+    for (const client of this.clients.values()) {
+      if (!client.liveLocationSubscriptions.has(sessionId)) continue;
+      const liveSession = this.store.findSessionById(client.sessionId);
+      const sessionValid = !!liveSession && !liveSession.isRevoked && new Date(liveSession.expiresAt).getTime() > Date.now() && liveSession.userId === client.userId && liveSession.deviceId === client.deviceId;
+      const authorized = sessionValid && (allowTerminal
+        ? this.store.isConversationMember(session.conversationId, client.userId) && !this.store.isBlockedBidirectional(session.ownerId, client.userId)
+        : this.store.getLiveLocation(sessionId, client.userId).success);
+      if (!authorized) {
+        client.liveLocationSubscriptions.delete(sessionId);
+        continue;
+      }
+      this.emitToSocket(client.socketId, event, payload);
+    }
+  }
+
+  public subscribeToLiveLocation(socketId: string, sessionId: string): { success: boolean; error?: string; statusCode?: number } {
+    const client = this.clients.get(socketId);
+    if (!client) return { success: false, error: 'Socket not authenticated', statusCode: 401 };
+    const access = this.store.getLiveLocation(sessionId, client.userId);
+    if (!access.success || !access.session) return { success: false, error: access.error || 'Live location unavailable', statusCode: access.statusCode || 403 };
+    const roomId = `conversation:${access.session.conversationId}`;
+    client.subscribedRooms.add(roomId);
+    client.liveLocationSubscriptions.add(sessionId);
+    this.joinRoomInternal(roomId, socketId);
+    this.emitToSocket(socketId, 'location:state', { session: access.session });
+    return { success: true, statusCode: 200 };
   }
 
   // ============================================================================

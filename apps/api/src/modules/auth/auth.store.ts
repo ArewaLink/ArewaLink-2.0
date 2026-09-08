@@ -75,6 +75,9 @@ import {
   VoiceRoomParticipantRole,
   VoiceRoomParticipantState,
   VoiceRoomMediaDTO,
+  LiveLocationSession,
+  StartLiveLocationDTO,
+  UpdateLiveLocationDTO,
   Status,
   StatusView,
   StatusReaction,
@@ -167,6 +170,8 @@ export class AuthStore {
   private userCalls: Map<string, Set<string>> = new Map(); // key: userId -> Set<callId>
   private voiceRooms: Map<string, VoiceRoom> = new Map();
   private voiceRoomParticipants: Map<string, Map<string, VoiceRoomParticipant>> = new Map();
+  private liveLocationSessions: Map<string, LiveLocationSession> = new Map();
+  private liveLocationLastUpdateAt: Map<string, number> = new Map();
 
   // Step 13 Repositories: Ephemeral Status / Stories
   private statuses: Map<string, Status> = new Map();
@@ -5033,6 +5038,84 @@ export class AuthStore {
     return { ...room, participants: room.participants.map((participant) => ({ ...participant, deviceIds: [...participant.deviceIds], sessionIds: [...participant.sessionIds] })) };
   }
 
+  // Step 21 Methods: Conversation-scoped, latest-point-only live location.
+  public startLiveLocation(ownerId: string, dto: StartLiveLocationDTO): { success: boolean; session?: LiveLocationSession; error?: string; statusCode?: number } {
+    if (!this.isConversationMember(dto.conversationId, ownerId)) return { success: false, error: 'Active conversation membership is required', statusCode: 403 };
+    if (!this.validateLiveLocation(dto.initialLocation.latitude, dto.initialLocation.longitude, dto.initialLocation.accuracy)) return { success: false, error: 'Invalid location coordinates', statusCode: 400 };
+    const durationMinutes = Math.min(Math.max(Math.floor(dto.durationMinutes || 30), 1), 120);
+    const existing = [...this.liveLocationSessions.values()].find((session) => session.conversationId === dto.conversationId && session.ownerId === ownerId && session.state === 'active');
+    if (existing) return { success: false, error: 'An active live-location share already exists', statusCode: 409 };
+    const now = new Date().toISOString();
+    const session: LiveLocationSession = { id: `location_${CryptoService.generateUUID()}`, conversationId: dto.conversationId, ownerId, state: 'active', startedAt: now, expiresAt: new Date(Date.now() + durationMinutes * 60000).toISOString(), createdAt: now, updatedAt: now, latestLocation: { ...dto.initialLocation, recordedAt: now } };
+    this.liveLocationSessions.set(session.id, session);
+    this.liveLocationLastUpdateAt.set(session.id, Date.now());
+    return { success: true, session: this.cloneLiveLocation(session), statusCode: 201 };
+  }
+
+  public getLiveLocation(sessionId: string, viewerId: string): { success: boolean; session?: LiveLocationSession; error?: string; statusCode?: number } {
+    const session = this.liveLocationSessions.get(sessionId);
+    if (!session) return { success: false, error: 'Live-location session not found', statusCode: 404 };
+    this.refreshLiveLocationExpiry(session);
+    if (session.state !== 'active') return { success: false, error: 'Live-location session is no longer active', statusCode: 410 };
+    if (!this.canAccessLiveLocation(session, viewerId)) return { success: false, error: 'Not authorized to view this live location', statusCode: 403 };
+    return { success: true, session: this.cloneLiveLocation(session), statusCode: 200 };
+  }
+
+  public updateLiveLocation(ownerId: string, dto: UpdateLiveLocationDTO): { success: boolean; session?: LiveLocationSession; error?: string; statusCode?: number } {
+    const session = this.liveLocationSessions.get(dto.sessionId);
+    if (!session) return { success: false, error: 'Live-location session not found', statusCode: 404 };
+    this.refreshLiveLocationExpiry(session);
+    if (session.ownerId !== ownerId) return { success: false, error: 'Only the location owner may update it', statusCode: 403 };
+    if (session.state !== 'active') return { success: false, error: 'Live-location session is no longer active', statusCode: 410 };
+    if (!this.validateLiveLocation(dto.location.latitude, dto.location.longitude, dto.location.accuracy)) return { success: false, error: 'Invalid location coordinates', statusCode: 400 };
+    const nowMs = Date.now();
+    if (nowMs - (this.liveLocationLastUpdateAt.get(session.id) || 0) < 5000) return { success: false, error: 'Location updates are temporarily rate limited', statusCode: 429 };
+    const now = new Date(nowMs).toISOString();
+    session.latestLocation = { ...dto.location, recordedAt: now };
+    session.updatedAt = now;
+    this.liveLocationLastUpdateAt.set(session.id, nowMs);
+    return { success: true, session: this.cloneLiveLocation(session), statusCode: 200 };
+  }
+
+  public endLiveLocation(ownerId: string, sessionId: string): { success: boolean; session?: LiveLocationSession; error?: string; statusCode?: number } {
+    const session = this.liveLocationSessions.get(sessionId);
+    if (!session) return { success: false, error: 'Live-location session not found', statusCode: 404 };
+    if (session.ownerId !== ownerId) return { success: false, error: 'Only the location owner may end it', statusCode: 403 };
+    if (session.state !== 'active') return { success: false, error: 'Live-location session is no longer active', statusCode: 409 };
+    const now = new Date().toISOString(); session.state = 'ended'; session.endedAt = now; session.updatedAt = now;
+    return { success: true, session: this.cloneLiveLocation(session), statusCode: 200 };
+  }
+
+  public expireLiveLocations(): string[] {
+    const expired: string[] = [];
+    for (const session of this.liveLocationSessions.values()) if (this.refreshLiveLocationExpiry(session)) expired.push(session.id);
+    return expired;
+  }
+
+  public getLiveLocationSessionForEvent(sessionId: string): LiveLocationSession | undefined {
+    const session = this.liveLocationSessions.get(sessionId);
+    return session ? this.cloneLiveLocation(session) : undefined;
+  }
+
+  private refreshLiveLocationExpiry(session: LiveLocationSession): boolean {
+    if (session.state !== 'active' || Date.now() < new Date(session.expiresAt).getTime()) return false;
+    session.state = 'expired'; session.updatedAt = new Date().toISOString(); return true;
+  }
+
+  private canAccessLiveLocation(session: LiveLocationSession, viewerId: string): boolean {
+    if (!this.isConversationMember(session.conversationId, viewerId)) return false;
+    if (viewerId === session.ownerId) return true;
+    return !this.isBlockedBidirectional(session.ownerId, viewerId);
+  }
+
+  private validateLiveLocation(latitude: number, longitude: number, accuracy?: number): boolean {
+    return Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 && (accuracy === undefined || (Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 100000));
+  }
+
+  private cloneLiveLocation(session: LiveLocationSession): LiveLocationSession {
+    return { ...session, latestLocation: session.latestLocation ? { ...session.latestLocation } : undefined };
+  }
+
   // Step 12 Methods: Voice & Video Calling Foundation
   // ============================================================================
 
@@ -5621,6 +5704,8 @@ export class AuthStore {
     this.userCalls.clear();
     this.voiceRooms.clear();
     this.voiceRoomParticipants.clear();
+    this.liveLocationSessions.clear();
+    this.liveLocationLastUpdateAt.clear();
     this.broadcastChannels.clear();
     this.channelSubscriptions.clear();
     this.channelPublications.clear();
