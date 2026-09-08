@@ -16,15 +16,19 @@ import {
   RealtimeMessageBatchStatusUpdateEvent,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { LinksService } from '../links/links.service.ts';
+import { InMemoryInteractiveMessageRepository, InteractiveMessageRepository } from './interactive.repository.ts';
+import { PostgresInteractiveMessageRepository } from './postgres-interactive.repository.ts';
 
 export class MessagesService {
   private links: LinksService;
+  private interactiveRepository: InteractiveMessageRepository;
 
   constructor(
     private store: AuthStore = AuthStore.getInstance(),
     private realtime: RealtimeService = RealtimeService.getInstance()
   ) {
     this.links = new LinksService(this.store, this.realtime);
+    this.interactiveRepository = process.env.INTERACTIVE_REPOSITORY === 'postgres' ? new PostgresInteractiveMessageRepository() : new InMemoryInteractiveMessageRepository();
   }
 
   /**
@@ -42,6 +46,7 @@ export class MessagesService {
     if (result.success && result.message && !result.deduplicated) {
       this.realtime.broadcastMessage(conversationId, result.message);
       void this.links.enrichMessage(conversationId, result.message.id, senderId, result.message.content);
+      if (result.message.poll) void this.interactiveRepository.persistPoll(result.message.poll, result.message.mentions).catch(() => {});
 
       // Step 11: Dispatch notifications to conversation participants
       try {
@@ -299,6 +304,13 @@ export class MessagesService {
         }
       }
     }
+    return result;
+  }
+
+  public votePoll(conversationId: string, pollId: string, userId: string, optionIds: string[]) {
+    const result = this.store.votePoll(conversationId, pollId, userId, optionIds);
+    if (result.success) void this.interactiveRepository.persistVote(pollId, userId, optionIds).catch(() => {});
+    if (result.success && result.poll) this.realtime.broadcastPollVote(conversationId, result.poll);
     return result;
   }
 

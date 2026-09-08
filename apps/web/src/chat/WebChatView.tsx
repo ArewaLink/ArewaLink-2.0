@@ -1458,6 +1458,12 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                             {msg.linkPreview.description && <div className="mt-1 text-[11px] text-[#9AAFA5]">{msg.linkPreview.description}</div>}
                           </div>
                         )}
+                        {msg.poll && !isDeleted && (
+                          <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2.5">
+                            <div className="text-xs font-semibold text-white">{msg.poll.question}</div>
+                            <div className="mt-2 space-y-1">{msg.poll.options.map((option) => <button key={option.id} type="button" className="w-full rounded border border-[#24322B] px-2 py-1 text-left text-[11px] text-[#D2E8DD]">{option.text}</button>)}</div>
+                          </div>
+                        )}
 
                         {/* Timestamp, Edited Badge & Status Receipt */}
                         <div

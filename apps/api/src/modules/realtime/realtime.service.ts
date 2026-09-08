@@ -650,6 +650,10 @@ export class RealtimeService {
     }
   }
 
+  public broadcastPollVote(conversationId: string, poll: import('../../../../../packages/shared-types/src/index.ts').Poll): void {
+    this.emitToRoom(`conversation:${conversationId}`, 'poll:vote', { poll });
+  }
+
   /**
    * Broadcasts message forwarding event across source and destination channels
    */

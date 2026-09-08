@@ -83,6 +83,7 @@ export enum MessageType {
   DOCUMENT = 'document',
   FILE = 'file',
   SYSTEM = 'system',
+  POLL = 'poll',
 }
 
 export enum AttachmentStatus {

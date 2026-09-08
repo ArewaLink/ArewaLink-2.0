@@ -42,6 +42,12 @@ export interface LinkPreview {
   status: LinkPreviewStatus;
 }
 
+export type PollStatus = 'active' | 'closed' | 'expired';
+export interface PollOption { id: string; text: string; position: number; }
+export interface Poll { id: string; messageId: string; creatorId: string; question: string; allowsMultiple: boolean; status: PollStatus; expiresAt?: string; options: PollOption[]; selectedOptionIds?: string[]; voteCounts?: Record<string, number>; totalVotes?: number; }
+export interface MessageMention { messageId: string; accountId: string; start?: number; length?: number; createdAt: string; }
+export interface PollDTO { question: string; options: string[]; allowsMultiple?: boolean; expiresAt?: string; mentionAccountIds?: string[]; }
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -53,6 +59,8 @@ export interface Message {
   clientMessageId?: string;
   attachments?: MessageAttachment[];
   linkPreview?: LinkPreview;
+  poll?: Poll;
+  mentions?: MessageMention[];
   reactions?: MessageReaction[];
   replyToId?: string;
   replyTo?: Message;
@@ -76,6 +84,7 @@ export interface SendMessageDTO {
   clientMessageId?: string;
   replyToId?: string;
   attachmentIds?: string[];
+  poll?: PollDTO;
 }
 
 export interface EditMessageDTO {

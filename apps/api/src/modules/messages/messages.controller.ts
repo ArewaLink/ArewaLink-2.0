@@ -576,6 +576,13 @@ export class MessagesController {
     };
   }
 
+  async votePoll(authHeader: string | undefined, conversationId: string, pollId: string, body: { optionIds: string[] }): Promise<ApiResponseEnvelope<unknown> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.votePoll(conversationId, pollId, auth.user.userId, body?.optionIds || []);
+    if (!result.success) return { success: false, statusCode: result.statusCode || 400, error: { code: 'POLL_VOTE_FAILED', message: result.error || 'Failed to vote' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: result.poll, meta: this.createMeta() };
+  }
+
   /**
    * Forward Message
    * POST /api/v1/conversations/:id/messages/:messageId/forward

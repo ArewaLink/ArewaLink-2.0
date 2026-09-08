@@ -826,6 +826,12 @@ export const MobileChatView: React.FC = () => {
                         {msg.linkPreview.description && <div className="mt-1 text-[10px] text-[#9AAFA5]">{msg.linkPreview.description}</div>}
                       </div>
                     )}
+                    {msg.poll && (
+                      <div className="mt-2 rounded-lg border border-[#2C4035] bg-[#0F1411]/60 p-2">
+                        <div className="text-xs font-semibold text-white">{msg.poll.question}</div>
+                        {msg.poll.options.map((option) => <button key={option.id} type="button" className="mt-1 block w-full rounded border border-[#24322B] px-2 py-1 text-left text-[10px] text-[#D2E8DD]">{option.text}</button>)}
+                      </div>
+                    )}
                     <div
                       className={`flex items-center gap-1 text-[9.5px] ${
                         isMe ? 'justify-end text-[#A5D2BC]' : 'justify-start text-[#677E73]'

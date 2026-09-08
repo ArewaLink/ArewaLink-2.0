@@ -212,6 +212,8 @@ export interface RealtimeMessageUpdatedEvent {
   isEdited: boolean;
   editedAt: string;
   linkPreview?: import('./message.ts').LinkPreview;
+  poll?: import('./message.ts').Poll;
+  mentions?: import('./message.ts').MessageMention[];
 }
 
 export interface RealtimeMessageDeletedEvent {

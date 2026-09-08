@@ -78,6 +78,10 @@ import {
   LiveLocationSession,
   StartLiveLocationDTO,
   UpdateLiveLocationDTO,
+  Poll,
+  PollDTO,
+  PollOption,
+  MessageMention,
   Status,
   StatusView,
   StatusReaction,
@@ -172,6 +176,8 @@ export class AuthStore {
   private voiceRoomParticipants: Map<string, Map<string, VoiceRoomParticipant>> = new Map();
   private liveLocationSessions: Map<string, LiveLocationSession> = new Map();
   private liveLocationLastUpdateAt: Map<string, number> = new Map();
+  private polls: Map<string, Poll> = new Map();
+  private pollVotes: Map<string, Map<string, Set<string>>> = new Map();
 
   // Step 13 Repositories: Ephemeral Status / Stories
   private statuses: Map<string, Status> = new Map();
@@ -1702,6 +1708,10 @@ export class AuthStore {
   ): { success: boolean; message?: Message; error?: string; statusCode?: number; deduplicated?: boolean } {
     // 1. Validate content and attachments
     const cleanContent = (dto.content || '').trim();
+    if (dto.poll) {
+      const poll = this.validatePollDTO(dto.poll);
+      if (!poll.success) return { success: false, error: poll.error, statusCode: 400 };
+    }
     const hasAttachments = !!(dto.attachmentIds && dto.attachmentIds.length > 0);
 
     if (!cleanContent && !hasAttachments) {
@@ -1861,6 +1871,20 @@ export class AuthStore {
       createdAt: now,
       updatedAt: now,
     };
+
+    if (dto.poll) {
+      const pollId = CryptoService.generateUUID();
+      const poll: Poll = { id: pollId, messageId, creatorId: senderId, question: dto.poll.question.trim(), allowsMultiple: !!dto.poll.allowsMultiple, status: 'active', expiresAt: dto.poll.expiresAt, options: dto.poll.options.map((text, position) => ({ id: CryptoService.generateUUID(), text: text.trim(), position })) };
+      this.polls.set(pollId, poll);
+      this.pollVotes.set(pollId, new Map());
+      newMessage.poll = { ...poll, options: poll.options.map((option) => ({ ...option })) };
+      newMessage.type = MessageType.POLL;
+    }
+    if (dto.poll?.mentionAccountIds) {
+      const mentionIds = [...new Set(dto.poll.mentionAccountIds)];
+      if (mentionIds.length > 20 || mentionIds.some((id) => !this.isConversationMember(conversationId, id) || this.isBlockedBidirectional(senderId, id))) return { success: false, error: 'Mentioned accounts must be eligible conversation members', statusCode: 403 };
+      newMessage.mentions = mentionIds.map((accountId) => ({ messageId, accountId, createdAt: now }));
+    }
 
     this.messages.set(messageId, newMessage);
     if (attachmentsToLink.length > 0) {
@@ -2157,6 +2181,7 @@ export class AuthStore {
     if (!this.isConversationMember(conversationId, userId)) {
       return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
     }
+    if (conversation.type === ConversationType.DIRECT && this.isBlockedBidirectional(userId, conversation.members?.find((member) => member.userId !== userId)?.userId || '')) return { success: false, error: 'Reactions are unavailable for blocked conversations', statusCode: 403 };
 
     const msg = this.messages.get(messageId);
     if (!msg || msg.conversationId !== conversationId) {
@@ -2209,6 +2234,31 @@ export class AuthStore {
     msg.reactions = [...reactions];
 
     return { success: true, action, emoji, reactions, message: msg, statusCode: 200 };
+  }
+
+  public votePoll(conversationId: string, pollId: string, userId: string, optionIds: string[]): { success: boolean; poll?: Poll; error?: string; statusCode?: number } {
+    const poll = this.polls.get(pollId);
+    if (!poll) return { success: false, error: 'Poll not found', statusCode: 404 };
+    const message = this.messages.get(poll.messageId);
+    if (!message || message.conversationId !== conversationId || !this.isConversationMember(conversationId, userId)) return { success: false, error: 'Poll access denied', statusCode: 403 };
+    if (message.isDeleted || poll.status !== 'active' || (poll.expiresAt && Date.now() >= new Date(poll.expiresAt).getTime())) { poll.status = poll.expiresAt && Date.now() >= new Date(poll.expiresAt).getTime() ? 'expired' : poll.status; return { success: false, error: 'Poll is no longer active', statusCode: 410 }; }
+    const selected = [...new Set(optionIds)];
+    if (!poll.allowsMultiple && selected.length !== 1) return { success: false, error: 'Single-choice polls require one option', statusCode: 400 };
+    if (poll.allowsMultiple && selected.length > poll.options.length) return { success: false, error: 'Too many poll options selected', statusCode: 400 };
+    if (selected.some((id) => !poll.options.some((option) => option.id === id))) return { success: false, error: 'Poll option does not belong to this poll', statusCode: 400 };
+    const votes = this.pollVotes.get(pollId)!;
+    votes.set(userId, new Set(selected));
+    const counts: Record<string, number> = {}; for (const option of poll.options) counts[option.id] = 0; for (const vote of votes.values()) for (const id of vote) counts[id]++;
+    return { success: true, poll: { ...poll, voteCounts: counts, totalVotes: votes.size, selectedOptionIds: selected, options: poll.options.map((option) => ({ ...option })) }, statusCode: 200 };
+  }
+
+  private validatePollDTO(dto: PollDTO): { success: boolean; error?: string } {
+    const options = dto.options?.map((option) => option.trim()).filter(Boolean) || [];
+    const normalized = options.map((option) => option.toLowerCase());
+    if (!dto.question?.trim() || dto.question.trim().length > 500) return { success: false, error: 'Poll question is required and bounded' };
+    if (options.length < 2 || options.length > 10 || new Set(normalized).size !== options.length || options.some((option) => option.length > 120)) return { success: false, error: 'Poll options are invalid' };
+    if (dto.expiresAt && new Date(dto.expiresAt).getTime() <= Date.now()) return { success: false, error: 'Poll expiration must be in the future' };
+    return { success: true };
   }
 
   /**
@@ -5715,6 +5765,8 @@ export class AuthStore {
     this.voiceRoomParticipants.clear();
     this.liveLocationSessions.clear();
     this.liveLocationLastUpdateAt.clear();
+    this.polls.clear();
+    this.pollVotes.clear();
     this.broadcastChannels.clear();
     this.channelSubscriptions.clear();
     this.channelPublications.clear();

@@ -1,5 +1,7 @@
 import { MessagesService } from './messages.service.ts';
 import { MessagesController } from './messages.controller.ts';
+import { InMemoryInteractiveMessageRepository, InteractiveMessageRepository } from './interactive.repository.ts';
+import { PostgresInteractiveMessageRepository } from './postgres-interactive.repository.ts';
 
 /**
  * Messages Module for ArewaLink 2.0 (Step 06)
@@ -9,6 +11,10 @@ export class MessagesModule {
 
   private static serviceInstance: MessagesService;
   private static controllerInstance: MessagesController;
+
+  public static getInteractiveRepository(): InteractiveMessageRepository {
+    return process.env.INTERACTIVE_REPOSITORY === 'postgres' ? new PostgresInteractiveMessageRepository() : new InMemoryInteractiveMessageRepository();
+  }
 
   public static getService(): MessagesService {
     if (!this.serviceInstance) {
