@@ -9,6 +9,7 @@ export * from './encryption.ts';
 export * from './abuse.ts';
 export * from './moderation.ts';
 export * from './admin.ts';
+export * from './profile-identity.ts';
 export * from './attachment.ts';
 export * from './notification.ts';
 export * from './call.ts';
