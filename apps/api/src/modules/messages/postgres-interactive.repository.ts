@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { getDatabasePool } from '../database/database.provider.ts';
 import { InteractiveMessageRepository } from './interactive.repository.ts';
-import { MessageMention, Poll, SavedMessage, Message, DisappearingMessageDuration } from '../../../../../packages/shared-types/src/index.ts';
+import { MessageMention, Poll, SavedMessage, Message, DisappearingMessageDuration, SyncEvent } from '../../../../../packages/shared-types/src/index.ts';
 
 export class PostgresInteractiveMessageRepository implements InteractiveMessageRepository {
   constructor(private pool: Pool = getDatabasePool()) {}
@@ -57,5 +57,9 @@ export class PostgresInteractiveMessageRepository implements InteractiveMessageR
 
   async persistMessageExpiry(messageId: string, expiresAt: string): Promise<void> {
     await this.pool.query('UPDATE messages SET expires_at = $1, updated_at = $1 WHERE id = $2', [expiresAt, messageId]);
+  }
+
+  async persistSyncEvent(event: SyncEvent): Promise<void> {
+    await this.pool.query(`INSERT INTO message_sync_events(sequence, event_id, event_type, conversation_id, entity_id, actor_id, target_account_id, created_at, payload) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (sequence) DO NOTHING`, [event.sequence, event.eventId, event.eventType, event.conversationId || null, event.entityId, event.actorId, event.targetAccountId || null, event.createdAt, event.payload]);
   }
 }

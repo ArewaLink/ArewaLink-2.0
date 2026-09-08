@@ -15,6 +15,7 @@ import {
   RealtimeSyncResponsePayload,
   RealtimeMessageStatusUpdateEvent,
   RealtimeMessageBatchStatusUpdateEvent,
+  SyncEvent,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { LinksService } from '../links/links.service.ts';
 import { InMemoryInteractiveMessageRepository, InteractiveMessageRepository } from './interactive.repository.ts';
@@ -32,6 +33,11 @@ export class MessagesService {
     this.interactiveRepository = process.env.INTERACTIVE_REPOSITORY === 'postgres' ? new PostgresInteractiveMessageRepository() : new InMemoryInteractiveMessageRepository();
   }
 
+  private recordSyncEvent(input: Omit<SyncEvent, 'sequence' | 'eventId' | 'createdAt'>): void {
+    const event = this.store.recordSyncEvent(input);
+    void this.interactiveRepository.persistSyncEvent(event).catch(() => {});
+  }
+
   /**
    * Sends a message in a conversation with server-side validation, blocking check,
    * idempotency, and immediate realtime broadcast to participants.
@@ -46,6 +52,7 @@ export class MessagesService {
     // If message successfully created (and not deduplicated old submission), broadcast via Realtime
     if (result.success && result.message && !result.deduplicated) {
       this.realtime.broadcastMessage(conversationId, result.message);
+      this.recordSyncEvent({ eventType: 'message:received', conversationId, entityId: result.message.id, actorId: senderId, payload: { message: result.message } });
       void this.links.enrichMessage(conversationId, result.message.id, senderId, result.message.content);
       if (result.message.poll) void this.interactiveRepository.persistPoll(result.message.poll, result.message.mentions).catch(() => {});
       if (result.message.expiresAt) void this.interactiveRepository.persistMessageExpiry(result.message.id, result.message.expiresAt).catch(() => {});
@@ -94,6 +101,7 @@ export class MessagesService {
       if (expired) {
         void this.interactiveRepository.persistDeletion(expired).catch(() => {});
         this.realtime.broadcastMessageExpired(conversationId, messageId, expired.deletedAt || new Date().toISOString());
+        this.recordSyncEvent({ eventType: 'message:expired', conversationId, entityId: messageId, actorId: expired.senderId, payload: { messageId, conversationId, deletedAt: expired.deletedAt } });
       }
     }
     return this.store.getConversationMessages(conversationId, callerId, cursor, limit);
@@ -249,6 +257,7 @@ export class MessagesService {
     const result = this.store.editMessage(conversationId, messageId, userId, dto);
     if (result.success && result.message) {
       this.realtime.broadcastMessageUpdated(conversationId, result.message);
+      this.recordSyncEvent({ eventType: 'message:updated', conversationId, entityId: messageId, actorId: userId, payload: { message: result.message } });
       void this.interactiveRepository.persistEdit(result.message).catch(() => {});
     }
     return result;
@@ -274,6 +283,7 @@ export class MessagesService {
         result.message.deletedFor
       );
       void this.interactiveRepository.persistDeletion(result.message).catch(() => {});
+      this.recordSyncEvent({ eventType: 'message:deleted', conversationId, entityId: messageId, actorId: userId, payload: { messageId, conversationId, isDeletedForEveryone: result.isDeletedForEveryone, deletedAt: result.message.deletedAt } });
     }
     return result;
   }
@@ -305,6 +315,7 @@ export class MessagesService {
         result.action || 'added',
         result.reactions
       );
+      this.recordSyncEvent({ eventType: 'message:reaction_updated', conversationId, entityId: messageId, actorId: userId, payload: { messageId, conversationId, reactions: result.reactions } });
 
       // Step 11: Notify message author if a new reaction was added
       if (result.action === 'added') {
@@ -334,6 +345,7 @@ export class MessagesService {
     const result = this.store.votePoll(conversationId, pollId, userId, optionIds);
     if (result.success) void this.interactiveRepository.persistVote(pollId, userId, optionIds).catch(() => {});
     if (result.success && result.poll) this.realtime.broadcastPollVote(conversationId, result.poll);
+    if (result.success && result.poll) this.recordSyncEvent({ eventType: 'poll:vote', conversationId, entityId: result.poll.messageId, actorId: userId, payload: { poll: result.poll, messageId: result.poll.messageId, conversationId } });
     return result;
   }
 
@@ -356,6 +368,7 @@ export class MessagesService {
         'removed',
         result.reactions
       );
+      this.recordSyncEvent({ eventType: 'message:reaction_updated', conversationId, entityId: messageId, actorId: userId, payload: { messageId, conversationId, reactions: result.reactions } });
     }
     return result;
   }
@@ -403,6 +416,7 @@ export class MessagesService {
       if (pinned) void this.interactiveRepository.persistPin(conversationId, messageId, userId, result.pinnedAt).catch(() => {});
       else void this.interactiveRepository.removePin(conversationId, messageId).catch(() => {});
       this.realtime.broadcastMessagePin(conversationId, messageId, pinned, userId, result.pinnedAt);
+      this.recordSyncEvent({ eventType: pinned ? 'message:pinned' : 'message:unpinned', conversationId, entityId: messageId, actorId: userId, payload: { messageId, conversationId, pinned, pinnedBy: result.pinnedBy, pinnedAt: result.pinnedAt } });
     }
     return result;
   }
@@ -410,16 +424,22 @@ export class MessagesService {
   public saveMessage(conversationId: string, messageId: string, userId: string) {
     const result = this.store.saveMessageForUser(conversationId, messageId, userId);
     if (result.success && result.saved) void this.interactiveRepository.persistSavedMessage(result.saved).catch(() => {});
+    if (result.success) this.recordSyncEvent({ eventType: 'message:saved', conversationId, entityId: messageId, actorId: userId, targetAccountId: userId, payload: { messageId, conversationId } });
     return result;
   }
 
   public unsaveMessage(messageId: string, userId: string) {
     const result = this.store.unsaveMessage(messageId, userId);
     if (result.success) void this.interactiveRepository.removeSavedMessage(userId, messageId).catch(() => {});
+    if (result.success) this.recordSyncEvent({ eventType: 'message:unsaved', entityId: messageId, actorId: userId, targetAccountId: userId, payload: { messageId } });
     return result;
   }
 
   public getSavedMessages(userId: string): { success: boolean; saved?: SavedMessage[]; error?: string; statusCode?: number } {
     return this.store.getSavedMessages(userId);
+  }
+
+  public getSyncChanges(accountId: string, cursor?: number, limit?: number) {
+    return this.store.getSyncChanges(accountId, cursor, limit);
   }
 }

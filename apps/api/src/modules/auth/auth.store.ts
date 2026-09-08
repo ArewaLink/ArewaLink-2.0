@@ -114,6 +114,8 @@ import {
   CreateCommunityDTO,
   UpdateCommunityDTO,
   CommunityListQuery,
+  SyncEvent,
+  SyncBatch,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { CryptoService } from './crypto.service.ts';
 import { StorageService } from '../storage/storage.service.ts';
@@ -155,6 +157,8 @@ export class AuthStore {
   private messages: Map<string, Message> = new Map(); // key: messageId
   private conversationMessages: Map<string, string[]> = new Map(); // key: conversationId -> array of messageId
   private idempotencyMap: Map<string, string> = new Map(); // key: `${conversationId}:${clientMessageId}` -> messageId
+  private syncSequence = 0;
+  private syncEvents: SyncEvent[] = [];
   private disappearingPolicies: Map<string, { duration: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string }> = new Map();
 
   // Step 08 Repositories: Attachments & Secure Upload Pipeline
@@ -2034,6 +2038,30 @@ export class AuthStore {
     if (!conv || conv.status === 'disbanded') return false;
     const members = this.conversationMembers.get(conversationId) || [];
     return members.some((m) => m.userId === userId && (!m.status || m.status === 'active'));
+  }
+
+  public recordSyncEvent(input: Omit<SyncEvent, 'sequence' | 'eventId' | 'createdAt'>): SyncEvent {
+    const event: SyncEvent = { ...input, sequence: ++this.syncSequence, eventId: CryptoService.randomUUID(), createdAt: new Date().toISOString() };
+    this.syncEvents.push(event);
+    if (this.syncEvents.length > 10000) this.syncEvents.splice(0, this.syncEvents.length - 10000);
+    return event;
+  }
+
+  public getSyncChanges(accountId: string, cursor: number = 0, limit: number = 100): { success: boolean; data?: SyncBatch; error?: string; statusCode?: number } {
+    if (!this.accounts.has(accountId)) return { success: false, error: 'Account not found', statusCode: 404 };
+    const safeCursor = Number.isInteger(cursor) && cursor >= 0 ? cursor : 0;
+    const safeLimit = Math.min(Math.max(1, Number.isInteger(limit) ? limit : 100), 200);
+    const events = this.syncEvents.filter((event) => event.sequence > safeCursor && (!event.conversationId || this.isConversationMember(event.conversationId, accountId)) && (!event.targetAccountId || event.targetAccountId === accountId)).slice(0, safeLimit).map((event) => ({ ...event, payload: { ...event.payload, message: event.payload.message ? this.safeSyncMessage(event.payload.message.id, accountId) : undefined } })).filter((event) => event.payload.message !== undefined || event.eventType !== 'message:received');
+    const nextCursor = events.length ? events[events.length - 1].sequence : safeCursor;
+    return { success: true, data: { events, nextCursor, hasMore: this.syncEvents.some((event) => event.sequence > nextCursor), }, statusCode: 200 };
+  }
+
+  private safeSyncMessage(messageId: string, accountId: string): Message | undefined {
+    const message = this.messages.get(messageId);
+    if (!message || !this.isConversationMember(message.conversationId, accountId)) return undefined;
+    this.expireMessageIfNeeded(message);
+    if (message.isDeleted) return { ...message, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [] };
+    return { ...message, reactions: this.messageReactions.get(message.id) || [] };
   }
 
   public getDisappearingPolicy(conversationId: string, userId: string): { success: boolean; duration?: DisappearingMessageDuration; configuredBy?: string; configuredAt?: string; error?: string; statusCode?: number } {
@@ -5948,6 +5976,8 @@ export class AuthStore {
     this.polls.clear();
     this.pollVotes.clear();
     this.disappearingPolicies.clear();
+    this.syncSequence = 0;
+    this.syncEvents = [];
     this.pinnedMessages.clear();
     this.savedMessages.clear();
     this.broadcastChannels.clear();

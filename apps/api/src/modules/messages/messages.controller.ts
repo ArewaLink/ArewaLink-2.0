@@ -13,6 +13,7 @@ import {
   SavedMessage,
   DisappearingMessageDuration,
   UpdateDisappearingMessagesDTO,
+  SyncBatch,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { MessagesService } from './messages.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -744,5 +745,13 @@ export class MessagesController {
     const result = this.messagesService.setDisappearingPolicy(conversationId, auth.user.userId, body.duration);
     if (!result.success || result.duration === undefined) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 403 ? 'FORBIDDEN' : 'BAD_REQUEST', message: result.error || 'Failed to update disappearing-message policy' }, meta: this.createMeta() };
     return { success: true, statusCode: 200, data: { duration: result.duration, configuredBy: result.configuredBy, configuredAt: result.configuredAt }, meta: this.createMeta() };
+  }
+
+  async getSyncChanges(authHeader: string | undefined, cursor?: number, limit?: number): Promise<ApiResponseEnvelope<SyncBatch> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) return auth.error!;
+    const result = this.messagesService.getSyncChanges(auth.user.userId, cursor, limit);
+    if (!result.success || !result.data) return { success: false, statusCode: result.statusCode || 400, error: { code: result.statusCode === 404 ? 'NOT_FOUND' : 'BAD_REQUEST', message: result.error || 'Failed to synchronize changes' }, meta: this.createMeta() };
+    return { success: true, statusCode: 200, data: result.data, meta: this.createMeta() };
   }
 }

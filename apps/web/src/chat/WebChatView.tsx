@@ -107,6 +107,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const socketIdRef = useRef<string>(`web_sock_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
+  const syncCursorRef = useRef(0);
 
   const convController = ConversationsModule.getController();
   const msgController = MessagesModule.getController();
@@ -187,6 +188,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const loadMessages = async (conversationId: string) => {
     if (!authHeader) return;
     try {
+      const sync = await msgController.getSyncChanges(authHeader, syncCursorRef.current);
+      if (sync.success && sync.data) syncCursorRef.current = sync.data.nextCursor;
       const res = await msgController.getMessages(authHeader, conversationId);
       if (res.success && res.data) {
         setMessages(res.data.messages);
