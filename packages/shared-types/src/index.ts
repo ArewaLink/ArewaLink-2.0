@@ -7,6 +7,7 @@ export * from './relationship.ts';
 export * from './identity.ts';
 export * from './encryption.ts';
 export * from './abuse.ts';
+export * from './moderation.ts';
 export * from './attachment.ts';
 export * from './notification.ts';
 export * from './call.ts';

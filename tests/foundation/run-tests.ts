@@ -35,6 +35,7 @@ import { testCommunitiesFoundation } from '../communities/communities.test.ts';
 import { testEncryptionKeyLifecycle } from '../auth/encryption-key-lifecycle.test.ts';
 import { testDeviceTrustSessionSecurityAndRecovery } from '../auth/security-device-recovery.test.ts';
 import { testAbusePrevention } from '../auth/abuse-prevention.test.ts';
+import { testContentModerationFoundation } from '../moderation/moderation.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -79,6 +80,7 @@ async function runAllTests() {
     await testEncryptionKeyLifecycle(),
     await testDeviceTrustSessionSecurityAndRecovery(),
     await testAbusePrevention(),
+    await testContentModerationFoundation(),
   ];
 
   let passedCount = 0;
