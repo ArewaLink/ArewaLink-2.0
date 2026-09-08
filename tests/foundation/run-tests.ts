@@ -38,6 +38,7 @@ import { testAbusePrevention } from '../auth/abuse-prevention.test.ts';
 import { testContentModerationFoundation } from '../moderation/moderation.test.ts';
 import { testAdminControlCenter } from '../admin/admin-control.test.ts';
 import { testProfileIdentityFoundation } from '../profiles/profile-identity.test.ts';
+import { testNetworkingFoundation } from '../networking/networking.test.ts';
 
 async function runAllTests() {
   console.log('================================================================');
@@ -85,6 +86,7 @@ async function runAllTests() {
     await testContentModerationFoundation(),
     await testAdminControlCenter(),
     await testProfileIdentityFoundation(),
+    await testNetworkingFoundation(),
   ];
 
   let passedCount = 0;
