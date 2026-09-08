@@ -19,6 +19,8 @@ import {
   KeyRound,
   LogOut,
   Radio,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import {
   Button,
@@ -64,13 +66,24 @@ export const WebApplicationShell: React.FC = () => {
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [userStatus, setUserStatus] = useState<UserPresenceStatus>('online');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isOffline, setIsOffline] = useState(false);
+  const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isNotificationsDrawerOpen, setIsNotificationsDrawerOpen] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
 
   const currentUserId = user?.id || 'a1111111-1111-4111-8111-111111111111';
   const authHeader = tokens?.accessToken ? `Bearer ${tokens.accessToken}` : undefined;
+
+  React.useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   const handleSearchResult = (result: GlobalSearchResult) => {
     setSearchQuery('');
@@ -139,7 +152,7 @@ export const WebApplicationShell: React.FC = () => {
 
   return (
     <div
-      className={`min-h-[680px] rounded-2xl border border-[#24322B] flex flex-col overflow-hidden transition-colors ${isDarkMode ? 'bg-[#0F1411] text-[#F0F4F2]' : 'bg-[#F8FAF9] text-[#141D18]'
+      className={`min-h-[680px] w-full rounded-2xl border border-[#24322B] flex flex-col overflow-hidden transition-colors ${isDarkMode ? 'bg-[#0F1411] text-[#F0F4F2]' : 'bg-[#F8FAF9] text-[#141D18]'
         }`}
     >
       {/* Auth Modal */}
@@ -157,7 +170,7 @@ export const WebApplicationShell: React.FC = () => {
         className={`h-14 px-4 border-b flex items-center justify-between gap-4 select-none ${isDarkMode ? 'bg-[#161E1A] border-[#24322B]' : 'bg-white border-[#E2E8E5]'
           }`}
       >
-        <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
           <button
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             className="md:hidden p-1.5 rounded-lg text-[#9AAFA5] hover:text-white"
@@ -171,8 +184,8 @@ export const WebApplicationShell: React.FC = () => {
             <div className="w-8 h-8 rounded-lg bg-[#0F5A38] border border-[#D4AF37]/50 flex items-center justify-center font-bold text-[#D4AF37] text-xs shadow-sm">
               AL
             </div>
-            <div>
-              <span className="font-bold text-sm tracking-tight text-white dark:text-white">
+            <div className="min-w-0">
+              <span className="block truncate font-bold text-sm tracking-tight text-white dark:text-white">
                 ArewaLink
               </span>
               <span className="ml-1 text-[10px] font-mono text-[#D4AF37] bg-[#D4AF37]/10 px-1 py-0.2 rounded border border-[#D4AF37]/30">
@@ -201,7 +214,11 @@ export const WebApplicationShell: React.FC = () => {
         </div>
 
         {/* Right Action Icons & User Presence */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="hidden xl:flex items-center gap-1.5 text-[10px] text-[#9AAFA5]" aria-live="polite">
+            {isOffline ? <WifiOff className="h-3.5 w-3.5 text-[#FCA5A5]" /> : <Wifi className="h-3.5 w-3.5 text-[#419E70]" />}
+            <span>{isOffline ? 'Offline' : 'Connected'}</span>
+          </div>
           {/* Status Switcher */}
           <div className="hidden lg:flex items-center gap-2 bg-[#0F1411] px-2.5 py-1 rounded-lg border border-[#24322B]">
             <span className="text-[11px] text-[#9AAFA5]">Status:</span>
@@ -321,17 +338,17 @@ export const WebApplicationShell: React.FC = () => {
           {/* Bottom Card / System Info */}
           <div className="p-3 rounded-xl bg-[#0F1411] border border-[#24322B] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono text-[#9AAFA5]">E2E Encryption</span>
-              <Badge variant="success" size="sm">ACTIVE</Badge>
+              <span className="text-[10px] font-mono text-[#9AAFA5]">Session</span>
+              <Badge variant={isAuthenticated ? 'success' : 'neutral'} size="sm">{isAuthenticated ? 'ACTIVE' : 'SIGNED OUT'}</Badge>
             </div>
             <p className="text-[11px] text-[#677E73]">
-              Keys verified with Signal Protocol standard.
+              {isAuthenticated ? 'Authenticated account and device session are active.' : 'Sign in to open your conversations and account surfaces.'}
             </p>
           </div>
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 flex flex-col overflow-y-auto p-6 space-y-6">
+        <main className="min-w-0 flex-1 flex flex-col overflow-y-auto p-3 sm:p-4 lg:p-6 space-y-6" aria-label="ArewaLink workspace">
           {/* Breadcrumb & Section Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-4 border-b border-[#24322B]">
             <div>
@@ -393,15 +410,26 @@ export const WebApplicationShell: React.FC = () => {
           </div>
 
           {/* Module Content */}
-          {activeTab === 'conversations' && (
+          {!isAuthenticated ? (
+            <section className="flex min-h-[420px] flex-1 items-center justify-center rounded-2xl border border-[#24322B] bg-[#161E1A] p-6 text-center" aria-labelledby="web-shell-auth-title">
+              <div className="max-w-sm space-y-4">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#0F5A38] text-[#D4AF37]"><KeyRound className="h-5 w-5" /></div>
+                <div>
+                  <h2 id="web-shell-auth-title" className="text-base font-bold text-white">Sign in to ArewaLink</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#9AAFA5]">Your conversations, sessions, and account tools are available after authentication.</p>
+                </div>
+                <Button variant="primary" size="sm" leftIcon={<KeyRound className="h-3.5 w-3.5" />} onClick={() => setShowAuthModal(true)}>Open sign in</Button>
+              </div>
+            </section>
+          ) : activeTab === 'conversations' ? (
             <WebChatView />
-          )}
+          ) : null}
 
-          {activeTab === 'status' && (
+          {isAuthenticated && activeTab === 'status' && (
             <WebStatusView authHeader={authHeader} currentUserId={currentUserId} />
           )}
 
-          {activeTab === 'notifications' && (
+          {isAuthenticated && activeTab === 'notifications' && (
             <div className="h-full rounded-2xl border border-[#24322B] overflow-hidden">
               <WebNotificationsCenter
                 userId={currentUserId}
@@ -416,19 +444,19 @@ export const WebApplicationShell: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'contacts' && (
+          {isAuthenticated && activeTab === 'contacts' && (
             <WebContactsView />
           )}
 
-          {activeTab === 'groups' && (
+          {isAuthenticated && activeTab === 'groups' && (
             <div className="space-y-6"><WebCommunitiesView /><WebChannelsView /></div>
           )}
 
-          {(activeTab === 'profile' || activeTab === 'settings') && (
+          {isAuthenticated && (activeTab === 'profile' || activeTab === 'settings') && (
             <WebProfileView />
           )}
 
-          {activeTab !== 'conversations' && activeTab !== 'status' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'groups' && activeTab !== 'profile' && activeTab !== 'settings' && (
+          {isAuthenticated && activeTab !== 'conversations' && activeTab !== 'status' && activeTab !== 'notifications' && activeTab !== 'contacts' && activeTab !== 'groups' && activeTab !== 'profile' && activeTab !== 'settings' && (
             <EmptyState
               title={`${activeTab.toUpperCase()} Module Ready`}
               description={`The shell for ${activeTab} is wired to the design system and ready for business logic in future steps.`}
