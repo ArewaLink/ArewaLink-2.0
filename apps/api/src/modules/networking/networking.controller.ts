@@ -87,4 +87,13 @@ export class NetworkingController {
     if (!auth.success) return auth;
     return this.service.getConnections(auth.user!.userId, limit, offset);
   }
+
+  /**
+   * Get deterministic professional/business networking recommendations for the authenticated user
+   */
+  async getRecommendations(header: any, filters: Record<string, any> = {}): Promise<any> {
+    const auth = await AuthGuard.authenticate(header);
+    if (!auth.success) return auth;
+    return this.service.getRecommendations(auth.user!.userId, filters);
+  }
 }

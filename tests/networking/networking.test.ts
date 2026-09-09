@@ -122,3 +122,148 @@ export async function testNetworkingFoundation(): Promise<{ name: string; passed
     return { name: 'Step 37 Business Networking & Professional Discovery', passed: false, error: err.message };
   }
 }
+
+export async function testStep38NetworkingRecommendations(): Promise<{ name: string; passed: boolean; error?: string }> {
+  try {
+    const store = AuthStore.getInstance();
+    store.resetForTesting();
+    const profileRepo = new InMemoryProfileIdentityRepository();
+    const networkingRepo = new InMemoryNetworkingRepository();
+    const service = new NetworkingService(store, networkingRepo, profileRepo);
+
+    const alice = 'd1111111-1111-4111-8111-111111111111';
+    const bob = 'd2222222-2222-4222-8222-222222222222';
+    const charlie = 'd3333333-3333-4333-8333-333333333333';
+    const ivan = 'd3344444-3344-4334-8334-333333333333';
+    const dora = 'd4444444-4444-4444-8444-444444444444';
+    const eve = 'd5555555-5555-4555-8555-555555555555';
+    const frank = 'd6666666-6666-4666-8666-666666666666';
+    const grace = 'd7777777-7777-4777-8777-777777777777';
+
+    const basePrivacy = {
+      phoneNumberVisibility: 'everyone',
+      lastSeenVisibility: 'everyone',
+      onlineStatusVisibility: 'everyone',
+      profilePhotoVisibility: 'everyone',
+      whoCanAddToGroups: 'everyone',
+      whoCanCallMe: 'everyone',
+      readReceiptsEnabled: true,
+    } as const;
+
+    const baseSettings = {
+      themePreference: 'dark',
+      languagePreference: 'en',
+      notificationsEnabled: true,
+      notificationSounds: true,
+      messagePreviews: true,
+      callNotifications: true,
+      autoDownloadMedia: true,
+    } as const;
+
+    const seed = (id: string, handle: string, fullName: string, role = 'user' as const) => {
+      store.createAccountWithProfile({
+        id,
+        phoneNumber: `+23480${Math.random().toString().slice(2, 10)}`,
+        email: `${handle}@arewalink.ng`,
+        handle,
+        passwordHash: 'hash',
+        passwordSalt: 'salt',
+        status: 'active' as any,
+        role: role as any,
+        isVerified: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        profile: {
+          id: `prof_${handle}`,
+          userId: id,
+          phoneNumber: `+23480${Math.random().toString().slice(2, 10)}`,
+          email: `${handle}@arewalink.ng`,
+          handle,
+          fullName,
+          avatarUrl: '',
+          bio: 'Professional network member',
+          statusMessage: 'Ready to connect',
+          role: role as any,
+          isVerified: true,
+          privacy: basePrivacy as any,
+          settings: baseSettings as any,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }
+      });
+    };
+
+    seed(alice, 'alice_reco', 'Alice Reco');
+    seed(bob, 'bob_reco', 'Bob Reco');
+    seed(charlie, 'charlie_reco', 'Charlie Reco');
+    seed(ivan, 'ivan_reco', 'Ivan Reco');
+    seed(dora, 'dora_reco', 'Dora Reco');
+    seed(eve, 'eve_reco', 'Eve Reco');
+    seed(frank, 'frank_reco', 'Frank Reco');
+    seed(grace, 'grace_reco', 'Grace Reco');
+
+    await profileRepo.saveProfessional({ id: 'p1', accountId: alice, headline: 'Product Engineer', occupation: 'Engineer', industry: 'technology', skills: ['typescript', 'architecture'], visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveProfessional({ id: 'p2', accountId: bob, headline: 'Senior Engineer', occupation: 'Engineer', industry: 'technology', skills: ['typescript', 'payments'], visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveVendor({ id: 'v1', accountId: charlie, displayName: 'Connected Digital', category: 'technology', serviceArea: 'Kaduna', description: 'Connected technology support', visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveVendor({ id: 'v2', accountId: ivan, displayName: 'Northwind Digital', category: 'technology', serviceArea: 'Kaduna', description: 'Technology support', visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveBusiness({ id: 'b1', accountId: dora, businessName: 'Aso Labs', industry: 'technology', location: 'Abuja', description: 'Software company', visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveBusiness({ id: 'b2', accountId: eve, businessName: 'Private Ventures', industry: 'healthcare', location: 'Lagos', visibility: 'private', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveProfessional({ id: 'p3', accountId: frank, headline: 'Finance Analyst', occupation: 'Analyst', industry: 'finance', skills: ['risk'], visibility: 'public', verificationState: 'verified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await profileRepo.saveProfessional({ id: 'p4', accountId: grace, headline: 'Researcher', occupation: 'Engineer', industry: 'technology', skills: ['typescript'], visibility: 'contacts', verificationState: 'unverified', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+
+    const pending = store.createRelationshipRequest(alice, grace);
+    if (!pending.success || !pending.relationship?.id) throw new Error('Failed to create pending relationship');
+
+    store.blockUser(alice, frank);
+
+    const connected = store.createRelationshipRequest(alice, charlie);
+    if (!connected.success || !connected.relationship?.id) throw new Error('Failed to create outgoing relationship');
+    store.acceptRelationship(connected.relationship.id, charlie);
+
+    const result = await service.getRecommendations(alice, { limit: 20 });
+    if (!result.success) throw new Error('Recommendation generation failed');
+
+    const ids = result.data!.results.map(r => r.accountId);
+    if (!ids.includes(bob)) throw new Error('Public professional recommendation missing');
+    if (!ids.includes(ivan)) throw new Error('Public vendor recommendation missing');
+    if (!ids.includes(dora)) throw new Error('Public business recommendation missing');
+    if (ids.includes(eve)) throw new Error('Private candidate leaked into recommendations');
+    if (ids.includes(frank)) throw new Error('Blocked candidate leaked into recommendations');
+    if (ids.includes(alice)) throw new Error('Self candidate leaked into recommendations');
+    if (ids.includes(charlie)) throw new Error('Connected user leaked into recommendations');
+    if (ids.includes(grace)) throw new Error('Pending/contacts candidate leaked into recommendations');
+
+    const bobRec = result.data!.results.find(r => r.accountId === bob)!;
+    if (!bobRec.reasons.includes('SAME_INDUSTRY') && !bobRec.reasons.includes('SHARED_SKILL') && !bobRec.reasons.includes('SAME_OCCUPATION')) {
+      throw new Error('Same-industry/occupation/skill reason missing');
+    }
+
+    const aliceScore = bobRec.score;
+    const sorted = [...result.data!.results].sort((a, b) => b.score - a.score || a.accountId.localeCompare(b.accountId));
+    if (result.data!.results[0].score !== sorted[0].score || result.data!.results[0].accountId !== sorted[0].accountId) {
+      throw new Error('Deterministic recommendation ordering failed');
+    }
+
+    if (aliceScore < 0 || aliceScore > 100) throw new Error('Recommendation score out of bound');
+
+    const filtered = await service.getRecommendations(alice, { limit: 10, identityType: 'vendor' });
+    if (!filtered.success || filtered.data!.results.some(r => r.profileType !== 'vendor') || !filtered.data!.results.some(r => r.accountId === ivan)) {
+      throw new Error('Identity-type filter failed');
+    }
+
+    const paged = await service.getRecommendations(alice, { limit: 1, cursor: bob });
+    if (!paged.success || paged.data!.results.length !== 1 || paged.data!.results[0].accountId === bob) {
+      throw new Error('Cursor pagination failed');
+    }
+
+    const stableA = await service.getRecommendations(alice, { limit: 20 });
+    const stableB = await service.getRecommendations(alice, { limit: 20 });
+    if (JSON.stringify(stableA.data!.results) !== JSON.stringify(stableB.data!.results)) {
+      throw new Error('Recommendation ranking is not stable');
+    }
+
+    return { name: 'Step 38 Networking Recommendations', passed: true };
+  } catch (err: any) {
+    return { name: 'Step 38 Networking Recommendations', passed: false, error: err.message };
+  }
+}

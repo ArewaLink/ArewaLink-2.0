@@ -1,4 +1,4 @@
-import { ApiErrorEnvelope, ApiResponseEnvelope, ProfessionalConnection, NetworkingConnectionState, DiscoveryFilters, NetworkingProfileSummary, PaginatedNetworkingResult, ProfileVisibility, ProfessionalProfile, VendorProfile, BusinessProfile, UserRole } from '../../../../../packages/shared-types/src/index.ts';
+import { ApiErrorEnvelope, ApiResponseEnvelope, ProfessionalConnection, NetworkingConnectionState, DiscoveryFilters, NetworkingProfileSummary, PaginatedNetworkingResult, ProfileVisibility, ProfessionalProfile, VendorProfile, BusinessProfile, UserRole, RecommendationFilters, NetworkingRecommendation, MatchReasonCode, RecommendationPage, RelationshipStatus } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthStore } from '../auth/auth.store.ts';
 import { CryptoService } from '../auth/crypto.service.ts';
 import { InMemoryNetworkingRepository, NetworkingRepository } from './networking.repository.ts';
@@ -263,6 +263,79 @@ export class NetworkingService {
     return this.success(result);
   }
 
+  async getRecommendations(
+    viewerId: string,
+    filters: RecommendationFilters = {}
+  ): Promise<ApiResponseEnvelope<RecommendationPage> | ApiErrorEnvelope> {
+    try {
+      const viewer = this.store.findAccountById(viewerId);
+      if (!viewer) return this.error(401, 'UNAUTHENTICATED', 'Viewer not found.');
+
+      const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
+      const allAccounts = this.store.listAccounts ? this.store.listAccounts() : [];
+      const viewerProfileData = await this.getProfileBundle(viewerId);
+      const recommendations: NetworkingRecommendation[] = [];
+
+      for (const candidate of allAccounts) {
+        if (candidate.id === viewerId) continue;
+        if (this.store.isBlockedBidirectional(viewerId, candidate.id)) continue;
+
+        const relationshipStatus = this.store.getRelationshipStatusForUser(viewerId, candidate.id);
+        if (relationshipStatus === RelationshipStatus.ACCEPTED || relationshipStatus === RelationshipStatus.PENDING_INCOMING || relationshipStatus === RelationshipStatus.PENDING_OUTGOING) continue;
+
+        const profileEntry = await this.resolveCandidateProfile(candidate.id);
+        if (!profileEntry) continue;
+        if (filters.identityType && filters.identityType !== 'all' && profileEntry.profileType !== filters.identityType) continue;
+        if (profileEntry.visibility === 'private') continue;
+        if (profileEntry.visibility === 'contacts') continue;
+
+        if (filters.industry && profileEntry.industry?.toLowerCase() !== filters.industry.toLowerCase()) continue;
+        if (filters.occupation && profileEntry.occupation?.toLowerCase() !== filters.occupation.toLowerCase()) continue;
+        if (filters.location) {
+          const locationText = [profileEntry.location, profileEntry.serviceArea].filter(Boolean).join(' ');
+          if (!locationText.toLowerCase().includes(filters.location.toLowerCase())) continue;
+        }
+
+        const scoreData = this.calculateRecommendationScore(viewerProfileData, profileEntry);
+        if (!scoreData.reasons.length && scoreData.score === 0) {
+          continue;
+        }
+
+        recommendations.push({
+          accountId: candidate.id,
+          profileType: profileEntry.profileType,
+          displayName: profileEntry.displayName,
+          headline: profileEntry.headline,
+          description: profileEntry.description,
+          company: profileEntry.company,
+          occupation: profileEntry.occupation,
+          industry: profileEntry.industry,
+          category: profileEntry.category,
+          location: profileEntry.location,
+          serviceArea: profileEntry.serviceArea,
+          score: scoreData.score,
+          reasons: scoreData.reasons,
+          relationshipStatus,
+          createdAt: profileEntry.createdAt,
+        });
+      }
+
+      recommendations.sort((a, b) => b.score - a.score || a.accountId.localeCompare(b.accountId));
+
+      const startIndex = filters.cursor ? recommendations.findIndex((candidate) => candidate.accountId === filters.cursor) + 1 : 0;
+      const page = recommendations.slice(startIndex, startIndex + limit);
+
+      return this.success<RecommendationPage>({
+        results: page,
+        total: recommendations.length,
+        limit,
+        nextCursor: page.length === limit && startIndex + limit < recommendations.length ? page[page.length - 1].accountId : undefined,
+      });
+    } catch (err: any) {
+      return this.error(500, 'RECOMMENDATION_ERROR', err.message || 'Recommendation generation failed.');
+    }
+  }
+
   // Helper methods
   private matchesFilters(profile: any, filters: DiscoveryFilters, type: string): boolean {
     if (filters.query) {
@@ -328,6 +401,184 @@ export class NetworkingService {
       connectionState: 'none',
       createdAt: business.createdAt
     };
+  }
+
+  private async getProfileBundle(accountId: string): Promise<{ profileType?: string; visibility?: ProfileVisibility; industry?: string; occupation?: string; location?: string; serviceArea?: string; category?: string; headline?: string; displayName?: string; description?: string; company?: string; skills?: string[]; createdAt?: string; } | undefined> {
+    const professional = await this.profileRepository.getProfessional(accountId);
+    if (professional) return {
+      profileType: 'professional',
+      visibility: professional.visibility,
+      industry: professional.industry,
+      occupation: professional.occupation,
+      headline: professional.headline,
+      description: professional.professionalBio,
+      company: professional.company,
+      skills: professional.skills,
+      createdAt: professional.createdAt,
+      displayName: professional.headline || 'Professional Profile',
+    };
+
+    const vendor = await this.profileRepository.getVendor(accountId);
+    if (vendor) return {
+      profileType: 'vendor',
+      visibility: vendor.visibility,
+      category: vendor.category,
+      serviceArea: vendor.serviceArea,
+      location: vendor.serviceArea,
+      description: vendor.description,
+      displayName: vendor.displayName,
+      skills: [],
+      createdAt: vendor.createdAt,
+    };
+
+    const business = await this.profileRepository.getBusiness(accountId);
+    if (business) return {
+      profileType: 'business',
+      visibility: business.visibility,
+      industry: business.industry,
+      location: business.location,
+      description: business.description,
+      displayName: business.businessName,
+      skills: [],
+      createdAt: business.createdAt,
+      serviceArea: business.location,
+    };
+
+    return undefined;
+  }
+
+  private async resolveCandidateProfile(accountId: string): Promise<{ profileType: 'professional' | 'vendor' | 'business'; visibility: ProfileVisibility; industry?: string; occupation?: string; location?: string; serviceArea?: string; category?: string; headline?: string; displayName: string; description?: string; company?: string; skills?: string[]; createdAt: string; } | undefined> {
+    const professional = await this.profileRepository.getProfessional(accountId);
+    if (professional) {
+      return {
+        profileType: 'professional',
+        visibility: professional.visibility,
+        industry: professional.industry,
+        occupation: professional.occupation,
+        headline: professional.headline,
+        description: professional.professionalBio,
+        company: professional.company,
+        skills: professional.skills,
+        displayName: professional.headline || 'Professional Profile',
+        createdAt: professional.createdAt,
+      };
+    }
+
+    const vendor = await this.profileRepository.getVendor(accountId);
+    if (vendor) {
+      return {
+        profileType: 'vendor',
+        visibility: vendor.visibility,
+        category: vendor.category,
+        serviceArea: vendor.serviceArea,
+        location: vendor.serviceArea,
+        description: vendor.description,
+        displayName: vendor.displayName,
+        skills: [],
+        createdAt: vendor.createdAt,
+      };
+    }
+
+    const business = await this.profileRepository.getBusiness(accountId);
+    if (business) {
+      return {
+        profileType: 'business',
+        visibility: business.visibility,
+        industry: business.industry,
+        location: business.location,
+        serviceArea: business.location,
+        description: business.description,
+        displayName: business.businessName,
+        skills: [],
+        createdAt: business.createdAt,
+      };
+    }
+
+    return undefined;
+  }
+
+  private calculateRecommendationScore(
+    viewerProfile: { industry?: string; occupation?: string; location?: string; serviceArea?: string; category?: string; displayName?: string; skills?: string[] } | undefined,
+    candidate: { profileType: 'professional' | 'vendor' | 'business'; industry?: string; occupation?: string; location?: string; serviceArea?: string; category?: string; displayName?: string; skills?: string[] }
+  ): { score: number; reasons: MatchReasonCode[] } {
+    const reasons: MatchReasonCode[] = [];
+    let score = 0;
+
+    const viewerIndustry = viewerProfile?.industry?.trim().toLowerCase();
+    const candidateIndustry = candidate.industry?.trim().toLowerCase();
+    if (viewerIndustry && candidateIndustry && viewerIndustry === candidateIndustry) {
+      reasons.push('SAME_INDUSTRY');
+      score += 30;
+    }
+
+    const viewerOccupation = viewerProfile?.occupation?.trim().toLowerCase();
+    const candidateOccupation = candidate.occupation?.trim().toLowerCase();
+    if (viewerOccupation && candidateOccupation && viewerOccupation === candidateOccupation) {
+      reasons.push('SAME_OCCUPATION');
+      score += 20;
+    }
+
+    const viewerSkills = this.extractSkills(viewerProfile);
+    const candidateSkills = this.extractSkills(candidate as any);
+    const sharedSkillCount = viewerSkills.filter((skill) => candidateSkills.includes(skill)).length;
+    if (sharedSkillCount > 0) {
+      reasons.push('SHARED_SKILL');
+      score += Math.min(25, sharedSkillCount * 12);
+    }
+
+    const viewerLocation = viewerProfile?.location?.trim().toLowerCase();
+    const candidateLocation = candidate.location?.trim().toLowerCase();
+    if (viewerLocation && candidateLocation && viewerLocation === candidateLocation) {
+      reasons.push('SAME_LOCATION');
+      score += 10;
+    }
+
+    const viewerServiceArea = viewerProfile?.serviceArea?.trim().toLowerCase();
+    const candidateServiceArea = candidate.serviceArea?.trim().toLowerCase();
+    if (viewerServiceArea && candidateServiceArea && viewerServiceArea === candidateServiceArea) {
+      reasons.push('SERVICE_AREA_OVERLAP');
+      score += 10;
+    }
+
+    if (viewerProfile && ((viewerProfile.industry && candidate.industry) || (viewerProfile.occupation && candidate.occupation))) {
+      reasons.push('PROFESSIONAL_RELEVANCE');
+      score += 10;
+    }
+
+    if (candidate.profileType === 'business' || candidate.profileType === 'vendor') {
+      const viewerCategory = (viewerProfile as any)?.category?.trim().toLowerCase();
+      const candidateCategory = candidate.category?.trim().toLowerCase();
+      if (viewerCategory && candidateCategory && viewerCategory === candidateCategory) {
+        reasons.push('BUSINESS_RELEVANCE');
+        score += 10;
+      }
+
+      const candidateIndustryName = candidate.industry?.trim().toLowerCase();
+      if (viewerIndustry && candidateCategory && viewerIndustry === candidateCategory) {
+        reasons.push('BUSINESS_RELEVANCE');
+        score += 10;
+      }
+
+      if (viewerIndustry && candidateIndustryName && viewerIndustry === candidateIndustryName) {
+        reasons.push('SAME_INDUSTRY');
+        score += 30;
+      }
+    }
+
+    if (candidate.profileType === 'professional' && viewerOccupation && candidateOccupation) {
+      reasons.push('IDENTITY_TYPE_MATCH');
+      score += 5;
+    }
+
+    return { score: Math.min(100, Math.max(0, score)), reasons: [...new Set(reasons)] as MatchReasonCode[] };
+  }
+
+  private extractSkills(profile: { skills?: string[]; occupation?: string; headline?: string; displayName?: string } | undefined): string[] {
+    const values = profile?.skills ?? [];
+    return values
+      .map((skill) => String(skill).trim().toLowerCase())
+      .filter(Boolean)
+      .map((skill) => skill.replace(/[^a-z0-9\s]/g, ''));
   }
 
   private success<T>(data: T): ApiResponseEnvelope<T> {
