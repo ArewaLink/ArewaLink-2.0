@@ -9,8 +9,14 @@
 
 The complete 71-step sequence, dependencies, statuses, governance rules,
 and authorization policy are defined in the [canonical master roadmap](AREWALINK_MASTER_ROADMAP.md).
-The current verified checkpoint is `d0160b0` on `main`; Steps 01–13 are
-completed and verified, while Steps 14–71 remain planned and not yet implemented.
+The current implementation checkpoint is `a448156fb3bb73f92582ed6d2a967fdd77da58f6` on `main`. Steps 01–13 remain the original verified documentation checkpoint. Later steps have implementation evidence recorded in the master roadmap, but are not marked completed without full roadmap verification evidence.
+
+The repository also contains an additional technical foundation milestone,
+**Payments, Funding & Financial Transaction Foundation**, implemented at the
+current checkpoint with migration `036_payments_funding_financial_transactions.sql`.
+It supports future financial and billing work, especially canonical Step 51,
+**Payments, Billing & Revenue Reconciliation**, but it is not canonical Step 42
+and does not complete Step 51.
 
 The foundational pillars below retain their technical descriptions while
 reflecting the current implementation checkpoint:
@@ -39,9 +45,11 @@ reflecting the current implementation checkpoint:
 ---
 
 ## 4. Lifecycle Verification Status
-- **Verified Checkpoint:** `d0160b0` on `main`.
-- **Current Implementation:** STEPS 01–13 — COMPLETED / VERIFIED.
-- **Next Authorized Step:** STEP 14 — Global Search & Discovery.
-- **Remaining Roadmap:** STEPS 14–71 — PLANNED / NOT YET IMPLEMENTED.
+- **Current Implementation Checkpoint:** `a448156fb3bb73f92582ed6d2a967fdd77da58f6` on `main`.
+- **Original Verified Documentation Checkpoint:** `d0160b0` / `86d7ab8`, covering Steps 01–13.
+- **Current Canonical Step 42:** Monetization, Premium & Subscription Foundation — PLANNED / NOT YET IMPLEMENTED.
+- **Current Canonical Step 51:** Payments, Billing & Revenue Reconciliation — PLANNED / NOT YET IMPLEMENTED.
+- **Payments Foundation Milestone:** Implemented as a technical prerequisite for future Step 51 work; not a replacement for canonical Step 42.
+- **Next Authorized Canonical Product Step:** STEP 42 — Monetization, Premium & Subscription Foundation.
 - **Verification Rule:** No feature will be marked complete without explicit unit, integration, and type-check test passes. Production readiness also requires the applicable infrastructure, security, performance, documentation, and release checks defined by the canonical roadmap.
 
