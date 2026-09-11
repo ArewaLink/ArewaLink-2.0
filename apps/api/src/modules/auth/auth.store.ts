@@ -5056,6 +5056,59 @@ export class AuthStore {
     return member ? { ...member } : undefined;
   }
 
+  public listCommunities(viewerId: string, query: CommunityListQuery = {}): { success: boolean; communities?: Community[]; error?: string; statusCode?: number } {
+    const normalizedQuery = query.query?.trim().toLowerCase();
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const communities = [...this.communities.values()]
+      .filter((community) => community.status === 'active')
+      .filter((community) => community.visibility === 'public' || community.ownerId === viewerId || this.getCommunityMembership(community.id, viewerId)?.state === 'active')
+      .filter((community) => !normalizedQuery || community.name.toLowerCase().includes(normalizedQuery) || community.slug.includes(normalizedQuery))
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+      .slice(offset, offset + limit)
+      .map((community) => this.decorateCommunity(community, viewerId));
+    return { success: true, communities, statusCode: 200 };
+  }
+
+  public getCommunity(communityId: string, viewerId?: string): { success: boolean; community?: Community; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.visibility === 'private' && community.ownerId !== viewerId && this.getCommunityMembership(communityId, viewerId || '')?.state !== 'active') {
+      return { success: false, error: 'Community access required', statusCode: 403 };
+    }
+    return { success: true, community: this.decorateCommunity(community, viewerId), statusCode: 200 };
+  }
+
+  public addCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; member?: CommunityMember; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    if (!community || community.status !== 'active') return { success: false, error: 'Community not found', statusCode: 404 };
+    if (community.ownerId !== actorId && this.getCommunityMemberRole(communityId, actorId) !== 'admin') return { success: false, error: 'Only owners and admins can add members', statusCode: 403 };
+    const account = this.accounts.get(accountId);
+    if (!account || account.status !== AccountStatus.ACTIVE) return { success: false, error: 'Account not found', statusCode: 404 };
+    const key = `${communityId}:${accountId}`;
+    const existing = this.communityMembers.get(key);
+    if (existing?.state === 'active') return { success: false, error: 'Account is already a community member', statusCode: 409 };
+    const now = new Date().toISOString();
+    const member: CommunityMember = existing
+      ? { ...existing, state: 'active', moderationState: 'active', joinedAt: existing.joinedAt || now, updatedAt: now }
+      : { communityId, accountId, role: 'member', state: 'active', moderationState: 'active', joinedAt: now, updatedAt: now };
+    this.communityMembers.set(key, member);
+    community.memberCount += 1;
+    return { success: true, member: { ...member }, statusCode: existing ? 200 : 201 };
+  }
+
+  public removeCommunityMember(communityId: string, actorId: string, accountId: string): { success: boolean; error?: string; statusCode?: number } {
+    const community = this.communities.get(communityId);
+    const member = this.communityMembers.get(`${communityId}:${accountId}`);
+    if (!community || !member) return { success: false, error: 'Community member not found', statusCode: 404 };
+    if (community.ownerId !== actorId && this.getCommunityMemberRole(communityId, actorId) !== 'admin') return { success: false, error: 'Only owners and admins can remove members', statusCode: 403 };
+    if (accountId === community.ownerId) return { success: false, error: 'Community owner cannot be removed', statusCode: 403 };
+    if (member.state === 'active') community.memberCount = Math.max(0, community.memberCount - 1);
+    member.state = 'left';
+    member.updatedAt = new Date().toISOString();
+    return { success: true, statusCode: 200 };
+  }
+
   public listCommunityMembers(communityId: string, viewerId: string): { success: boolean; members?: CommunityMember[]; error?: string; statusCode?: number } {
     const community = this.communities.get(communityId);
     if (!community) return { success: false, error: 'Community not found', statusCode: 404 };
