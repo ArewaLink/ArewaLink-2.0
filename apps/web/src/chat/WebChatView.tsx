@@ -69,6 +69,7 @@ import {
   ConversationMemberRole,
   APPROVED_REACTIONS,
   LiveLocationSession,
+  DisappearingMessageDuration,
 } from '../../../../packages/shared-types/src/index.ts';
 import { CreateGroupModal } from './CreateGroupModal.tsx';
 import { GroupInfoModal } from './GroupInfoModal.tsx';

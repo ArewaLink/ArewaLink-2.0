@@ -130,6 +130,7 @@ export class BrowserNotificationsService {
   async notifyNewMessage() { return undefined; }
   async notifyMessageReaction() { return undefined; }
   async notifySecurityLogin() { return undefined; }
+  async notifyConnectionRequest() { return undefined; }
 }
 
 export class BrowserChannelsController {

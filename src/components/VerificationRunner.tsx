@@ -1,29 +1,46 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle2, Play, AlertCircle, RefreshCw, Terminal, ShieldCheck } from 'lucide-react';
+import { DisappearingMessageDuration } from '../../packages/shared-types/src/index.ts';
+import { BrowserNotificationsService, BrowserSearchController } from '../lib/browserApi.ts';
+
+type VerificationResult = { name: string; status: 'passed' | 'failed' | 'blocked'; error?: string };
 
 export const VerificationRunner: React.FC = () => {
-  const [testResults, setTestResults] = useState<Array<{ name: string; passed: boolean; error?: string }>>([]);
+  const [testResults, setTestResults] = useState<VerificationResult[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [lastExecuted, setLastExecuted] = useState<string>(new Date().toLocaleTimeString());
 
   const runAllTests = async () => {
     setIsRunning(true);
-    // Browser-safe test runner: isolated from Node/test modules
-    const all = [
-      asyncBlockResult,
-      asyncReportResult,
-      asyncSecurityResult,
-      asyncConvResult,
-      asyncMsgResult,
-      asyncRealtimeResult,
-      asyncMediaResult,
-      asyncGroupResult,
-      asyncAdvancedInteractions,
-      asyncNotificationsResult,
-      ...syncResults.slice(3),
-    ];
+    const results: VerificationResult[] = [];
+    const check = (name: string, assertion: () => void) => {
+      try {
+        assertion();
+        results.push({ name, status: 'passed' });
+      } catch (error) {
+        results.push({ name, status: 'failed', error: error instanceof Error ? error.message : String(error) });
+      }
+    };
 
-    setTestResults(all);
+    check('Browser runtime is available', () => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') throw new Error('DOM runtime is unavailable');
+    });
+    check('Root application is mounted', () => {
+      if (!document.getElementById('root')) throw new Error('Root mount element is missing');
+    });
+    check('Shared disappearing-message contract is loaded', () => {
+      if (DisappearingMessageDuration.DAYS_7 !== 604800) throw new Error('Shared duration contract is incorrect');
+    });
+    check('Browser API transport exposes search and notifications', () => {
+      if (typeof new BrowserSearchController().search !== 'function') throw new Error('Search transport is unavailable');
+      if (typeof BrowserNotificationsService.getInstance().getNotifications !== 'function') throw new Error('Notification transport is unavailable');
+    });
+    check('Browser boundary excludes Node database globals', () => {
+      if ('Buffer' in window || 'process' in window) throw new Error('Node runtime global leaked into browser');
+    });
+    results.push({ name: 'Node-backed integration suite', status: 'blocked', error: 'Classified as server-only; it requires the NestJS runtime and PostgreSQL and is not executed in the browser.' });
+
+    setTestResults(results);
     setIsRunning(false);
     setLastExecuted(new Date().toLocaleTimeString());
   };
@@ -36,7 +53,7 @@ export const VerificationRunner: React.FC = () => {
     runAllTests();
   };
 
-  const allPassed = testResults.length > 0 && testResults.every((t) => t.passed);
+  const allPassed = testResults.length > 0 && testResults.every((t) => t.status === 'passed');
 
   return (
     <div className="space-y-6">
@@ -45,10 +62,10 @@ export const VerificationRunner: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-[#10B981]" />
-            Verification Engine (Steps 01–09)
+            Browser Verification Engine
           </h2>
           <p className="text-xs text-[#9AAFA5] mt-1">
-            Real automated assertion tests verifying design tokens, semantic themes, authentication, identity, sessions, privacy, contacts, discovery, relationship state machine, conversations, messages, realtime delivery lifecycle, media attachments pipeline, and group conversations, member management & admin roles.
+            Real browser assertions run here; server-backed integration suites are explicitly classified as blocked because they require the NestJS and PostgreSQL runtime.
           </p>
         </div>
 
@@ -99,28 +116,30 @@ export const VerificationRunner: React.FC = () => {
           >
             <div className="space-y-1">
               <div className="flex items-center space-x-2">
-                {test.passed ? (
+                {test.status === 'passed' ? (
                   <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-                ) : (
+                ) : test.status === 'failed' ? (
                   <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-[#D4AF37] shrink-0" />
                 )}
                 <span className="text-sm font-bold text-white">{test.name}</span>
               </div>
               <p className="text-xs text-[#9AAFA5] pl-6">
-                {test.passed
+                {test.status === 'passed'
                   ? 'All assertions passed successfully with zero type or value discrepancies.'
-                  : `Failed: ${test.error}`}
+                  : test.status === 'blocked' ? `Blocked: ${test.error}` : `Failed: ${test.error}`}
               </p>
             </div>
 
             <span
               className={`px-2.5 py-1 text-[11px] font-mono font-bold rounded ${
-                test.passed
+                test.status === 'passed'
                   ? 'bg-[#10B981]/20 text-[#10B981] border border-[#10B981]/30'
-                  : 'bg-red-900/30 text-red-400 border border-red-800'
+                  : test.status === 'blocked' ? 'bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30' : 'bg-red-900/30 text-red-400 border border-red-800'
               }`}
             >
-              {test.passed ? 'PASSED' : 'FAILED'}
+              {test.status === 'passed' ? 'PASSED' : test.status === 'blocked' ? 'BLOCKED' : 'FAILED'}
             </span>
           </div>
         ))}
@@ -137,11 +156,11 @@ export const VerificationRunner: React.FC = () => {
 AREWALINK 2.0 — VERIFICATION TEST SUITE RUNNER
 ================================================================
 
-${testResults.map((t) => (t.passed ? `✅ [PASS] ${t.name}` : `❌ [FAIL] ${t.name}: ${t.error}`)).join('\n')}
+${testResults.map((t) => (t.status === 'passed' ? `✅ [PASS] ${t.name}` : t.status === 'blocked' ? `⚠️ [BLOCKED] ${t.name}: ${t.error}` : `❌ [FAIL] ${t.name}: ${t.error}`)).join('\n')}
 
 ----------------------------------------------------------------
-TOTAL: ${testResults.length} tests executed, ${testResults.filter((t) => t.passed).length} PASSED (0 failed).
-STATUS: ALL STEP 01 THROUGH STEP 09 TESTS VERIFIED SUCCESSFULLY.`}
+TOTAL: ${testResults.length} checks executed, ${testResults.filter((t) => t.status === 'passed').length} PASSED, ${testResults.filter((t) => t.status === 'blocked').length} BLOCKED, ${testResults.filter((t) => t.status === 'failed').length} FAILED.
+STATUS: Browser checks are reported independently from server-only integration suites.`}
         </pre>
       </div>
     </div>

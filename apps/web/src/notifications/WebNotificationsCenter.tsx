@@ -31,6 +31,7 @@ import {
   NotificationType,
 } from '../../../../packages/shared-types/src/index.ts';
 import { WebNotificationPreferencesModal } from './WebNotificationPreferencesModal.tsx';
+import { BrowserNotificationsService } from '../../../../src/lib/browserApi.ts';
 
 interface WebNotificationsCenterProps {
   userId: string;
@@ -46,6 +47,7 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
   isDrawer = false,
 }) => {
   // Browser-safe: notifications fetched via API
+  const notifService = BrowserNotificationsService.getInstance();
   const [selectedCategory, setSelectedCategory] = useState<NotificationCategory>(NotificationCategory.ALL);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -54,35 +56,44 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
   const [quietHoursActive, setQuietHoursActive] = useState(false);
   const [activeDeviceTokensCount, setActiveDeviceTokensCount] = useState(0);
 
-  const loadNotifications = () => {
-    const result = notifService.getNotifications(userId, {
-      category: selectedCategory,
-      unreadOnly,
-    });
-    setNotifications(result.notifications);
-    setTotalUnread(result.totalUnread);
-    setQuietHoursActive(notifService.getPreferences(userId).quietHoursEnabled);
+  const loadNotifications = async () => {
+    if (!localStorage.getItem('arewalink_auth_tokens')) {
+      setNotifications([]);
+      setTotalUnread(0);
+      setQuietHoursActive(false);
+      return;
+    }
+    try {
+      const result = await notifService.getNotifications(undefined, { category: selectedCategory });
+      const preferences = await notifService.getPreferences(undefined);
+      const data = result.data && typeof result.data === 'object' ? result.data : result;
+      const loadedNotifications = Array.isArray(data.notifications) ? data.notifications : [];
+      setNotifications(unreadOnly ? loadedNotifications.filter((notification: Notification) => !notification.isRead) : loadedNotifications);
+      setTotalUnread(Number(data.totalUnread || loadedNotifications.filter((notification: Notification) => !notification.isRead).length));
+      setQuietHoursActive(Boolean(preferences.data?.quietHoursEnabled ?? preferences.quietHoursEnabled));
+    } catch {
+      setNotifications([]);
+      setTotalUnread(0);
+      setQuietHoursActive(false);
+    }
   };
 
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications();
   }, [userId, selectedCategory, unreadOnly]);
 
   const handleMarkAsRead = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    notifService.markAsRead(userId, id);
-    loadNotifications();
+    void notifService.markAsRead(undefined, id).finally(() => void loadNotifications());
   };
 
   const handleMarkAllAsRead = () => {
-    notifService.markAllAsRead(userId, selectedCategory);
-    loadNotifications();
+    void notifService.markAllAsRead(undefined, selectedCategory).finally(() => void loadNotifications());
   };
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    notifService.deleteNotification(userId, id);
-    loadNotifications();
+    void notifService.deleteNotification(undefined, id).finally(() => void loadNotifications());
   };
 
   const handleItemClick = (notif: Notification) => {
@@ -190,7 +201,7 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
         );
         break;
     }
-    loadNotifications();
+    void loadNotifications();
   };
 
   return (
