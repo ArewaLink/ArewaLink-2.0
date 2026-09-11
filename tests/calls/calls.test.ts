@@ -284,6 +284,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       sub: aminaId,
       sessionId,
       role: UserRole.USER,
+      deviceId: 'dev_test_calls',
       tokenType: 'access',
     });
     const authHeader = `Bearer ${tokenAmina}`;

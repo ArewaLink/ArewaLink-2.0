@@ -1,0 +1,63 @@
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { AuthController } from '../modules/auth/auth.controller.ts';
+import { CallsController } from '../modules/calls/calls.controller.ts';
+import { CommunitiesController } from '../modules/communities/communities.controller.ts';
+import { ConversationsController } from '../modules/conversations/conversations.controller.ts';
+import { HealthController } from '../modules/health/health.controller.ts';
+import { MessagesController } from '../modules/messages/messages.controller.ts';
+import { UsersController } from '../modules/users/users.controller.ts';
+import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
+import { RedisHealthService } from './redis-health.service.ts';
+
+@Controller()
+export class ApiController {
+  private readonly auth = new AuthController();
+  private readonly calls = new CallsController();
+  private readonly communities = new CommunitiesController();
+  private readonly conversations = new ConversationsController();
+  private readonly health = new HealthController();
+  private readonly messages = new MessagesController();
+  private readonly users = new UsersController();
+  private readonly redis = new RedisHealthService();
+
+  @Get('health')
+  async getHealth() {
+    const [database, redis] = await Promise.all([checkDatabaseConnection(), this.redis.check()]);
+    const timestamp = new Date().toISOString();
+    return {
+      success: database.connected && redis.status === 'connected',
+      statusCode: database.connected && redis.status === 'connected' ? 200 : 503,
+      data: {
+        status: database.connected && redis.status === 'connected' ? 'ok' : 'degraded',
+        uptime: process.uptime(),
+        timestamp,
+        services: {
+          database: database.connected ? 'connected' : 'disconnected',
+          redis: redis.status,
+        },
+      },
+      meta: { timestamp, requestId: 'health_check', database: database.database, redisError: redis.error },
+    };
+  }
+
+  @Post('auth/register') register(@Body() body: any, @Req() request: any) { return this.auth.register(body, request.ip, request.headers['user-agent']); }
+  @Post('auth/login') login(@Body() body: any, @Req() request: any) { return this.auth.login(body, request.ip, request.headers['user-agent']); }
+  @Post('auth/refresh') refresh(@Body() body: any, @Req() request: any) { return this.auth.refresh(body, request.ip); }
+  @Post('auth/logout') logout(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.auth.logout(auth, body); }
+  @Get('auth/sessions') sessions(@Headers('authorization') auth: string | undefined) { return this.auth.getSessions(auth); }
+  @Delete('auth/sessions/:id') revokeSession(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.auth.revokeSession(auth, id); }
+
+  @Get('users/me') getMe(@Headers('authorization') auth: string | undefined) { return this.users.getMe(auth); }
+  @Patch('users/me') updateMe(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.users.updateMe(auth, body); }
+
+  @Get('conversations') listConversations(@Headers('authorization') auth: string | undefined) { return this.conversations.listUserConversations(auth); }
+  @Post('conversations/direct') directConversation(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.conversations.createOrGetDirectConversation(auth, body); }
+  @Get('conversations/:id') conversation(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.conversations.getConversationById(auth, id); }
+  @Get('conversations/:id/messages') getMessages(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Query('cursor') cursor?: string, @Query('limit') limit?: string) { return this.messages.getMessages(auth, id, cursor, limit ? Number(limit) : undefined); }
+  @Post('conversations/:id/messages') sendMessage(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.messages.sendMessage(auth, id, body); }
+
+  @Get('communities') discoverCommunities(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.communities.discover(auth, query); }
+  @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
+  @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }
+  @Get('calls/:id') callSession(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.calls.getCallSession(auth, id); }
+}

@@ -22,7 +22,7 @@ const apiCall = async (method: string, endpoint: string, body?: any, authHeader?
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (authHeader) headers['Authorization'] = authHeader;
   
-  const response = await fetch(`http://localhost:3000/api${endpoint}`, {
+  const response = await fetch(`http://localhost:4000/api/v1${endpoint}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,

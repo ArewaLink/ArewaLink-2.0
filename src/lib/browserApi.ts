@@ -1,6 +1,6 @@
 import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 type ApiEnvelope<T = any> = { success?: boolean; data?: T; [key: string]: any };
 
