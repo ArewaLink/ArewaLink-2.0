@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
@@ -19,11 +19,9 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     optimizeDeps: {
-      exclude: ['pg', 'events', 'buffer', 'fs', 'path', 'crypto'],
+      // pg is used by backend API, not browser.
+      // Exclude from Vite dependency pre-bundling.
+      exclude: ['pg'],
     },
-    build: {
-      rollupOptions: {
-        external: ['pg', 'events', 'buffer', 'fs', 'path', 'crypto', 'node:*'],
-      },
-    },  };
+  };
 });
