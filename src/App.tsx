@@ -65,7 +65,7 @@ export default function App() {
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-white">ArewaLink 2.0</span>
                   <span>—</span>
-                  <span>Current roadmap position: Step 45 verified</span>
+                  <span>Current roadmap position: Step 45 implemented</span>
                 </div>
 
                 <div className="flex items-center space-x-4">
@@ -75,7 +75,7 @@ export default function App() {
                   </span>
                   <span className="flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span className="font-semibold text-[#D4AF37]">Step 45 Verified</span>
+                    <span className="font-semibold text-[#D4AF37]">Step 45 Implemented</span>
                   </span>
                 </div>
               </div>
