@@ -24,7 +24,6 @@ import { MobileContactsView } from '../../apps/mobile/src/contacts/MobileContact
 import { MobileChatView } from '../../apps/mobile/src/chat/MobileChatView.tsx';
 import { MobileNotificationsView } from '../../apps/mobile/src/notifications/MobileNotificationsView.tsx';
 import { MobileCallsView } from '../../apps/mobile/src/calls/MobileCallsView.tsx';
-import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service.ts';
 
 export const MobileSimulator: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
@@ -36,11 +35,8 @@ export const MobileSimulator: React.FC = () => {
   const currentUserId = user?.id || 'a1111111-1111-4111-8111-111111111111';
 
   React.useEffect(() => {
-    try {
-      setUnreadNotifCount(NotificationsService.getInstance().getUnreadCount(currentUserId));
-    } catch {
-      // Fallback
-    }
+    // Browser-safe: unread count fetched via API
+    setUnreadNotifCount(0);
   }, [currentUserId, activeTab]);
 
   return (

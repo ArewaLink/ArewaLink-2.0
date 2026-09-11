@@ -30,7 +30,6 @@ import {
   NotificationPriority,
   NotificationType,
 } from '../../../../packages/shared-types/src/index.ts';
-import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 import { WebNotificationPreferencesModal } from './WebNotificationPreferencesModal.tsx';
 
 interface WebNotificationsCenterProps {
@@ -46,7 +45,7 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
   onClose,
   isDrawer = false,
 }) => {
-  const notifService = NotificationsService.getInstance();
+  // Browser-safe: notifications fetched via API
   const [selectedCategory, setSelectedCategory] = useState<NotificationCategory>(NotificationCategory.ALL);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);

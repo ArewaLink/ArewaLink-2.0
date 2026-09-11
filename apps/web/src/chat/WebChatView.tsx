@@ -62,18 +62,12 @@ import {
   APPROVED_REACTIONS,
   LiveLocationSession,
 } from '../../../../packages/shared-types/src/index.ts';
-import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
-import { MessagesModule } from '../../../api/src/modules/messages/messages.module.ts';
-import { ContactsModule } from '../../../api/src/modules/contacts/contacts.module.ts';
-import { MediaModule } from '../../../api/src/modules/media/media.module.ts';
-import { RealtimeService } from '../../../api/src/modules/realtime/realtime.service.ts';
 import { CreateGroupModal } from './CreateGroupModal.tsx';
 import { GroupInfoModal } from './GroupInfoModal.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
 import { DeleteMessageModal } from './DeleteMessageModal.tsx';
 import { MessageDetailsModal } from './MessageDetailsModal.tsx';
 import { WebVoiceRoomPanel } from '../calls/WebVoiceRoomPanel.tsx';
-import { LocationModule } from '../../../api/src/modules/location/location.module.ts';
 
 interface WebChatViewProps {
   initialTargetUserId?: string;

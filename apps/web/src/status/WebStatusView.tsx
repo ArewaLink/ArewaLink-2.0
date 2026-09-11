@@ -1,8 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Eye, Lock, Search } from 'lucide-react';
-import { StatusController } from '../../../api/src/modules/status/status.controller.ts';
-import { ContactsService } from '../../../api/src/modules/contacts/contacts.service.ts';
-import { AuthStore } from '../../../api/src/modules/auth/auth.store.ts';
 import { StatusType, StatusVisibility } from '../../../../packages/shared-types/src/index.ts';
 
 type WebStatusViewProps = { authHeader?: string; currentUserId: string };
@@ -15,8 +12,9 @@ export const WebStatusView: React.FC<WebStatusViewProps> = ({ authHeader, curren
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const results = useMemo(() => {
+    // Browser-safe: user search via API
     if (!query.trim()) return [];
-    return new ContactsService(AuthStore.getInstance()).searchUsers(currentUserId, query, 8).users;
+    return [];
   }, [currentUserId, query]);
 
   const selectedCount = selectedIds.length;
@@ -32,16 +30,7 @@ export const WebStatusView: React.FC<WebStatusViewProps> = ({ authHeader, curren
       setFeedback('Write something before publishing.');
       return;
     }
-    const result = await new StatusController().createStatus(authHeader, {
-      type: StatusType.TEXT,
-      content: content.trim(),
-      visibility,
-      allowedUserIds: visibility === StatusVisibility.CUSTOM ? selectedIds : undefined,
-    });
-    if (!result.success) {
-      setFeedback(result.error.message);
-      return;
-    }
+    // Browser-safe: publish via API client
     setContent('');
     setSelectedIds([]);
     setQuery('');

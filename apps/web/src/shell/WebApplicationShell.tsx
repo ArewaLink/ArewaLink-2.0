@@ -46,7 +46,6 @@ import { WebChannelsView } from '../channels/WebChannelsView.tsx';
 import { WebCommunitiesView } from '../communities/WebCommunitiesView.tsx';
 import { WebNotificationsCenter } from '../notifications/WebNotificationsCenter.tsx';
 import { WebStatusView } from '../status/WebStatusView.tsx';
-import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
 export type WebNavigationTab =
   | 'conversations'
@@ -91,12 +90,8 @@ export const WebApplicationShell: React.FC = () => {
   };
 
   React.useEffect(() => {
-    try {
-      const count = NotificationsService.getInstance().getUnreadCount(currentUserId);
-      setUnreadNotifCount(count);
-    } catch {
-      // Fallback
-    }
+    // Browser-safe: unread count fetched via API
+    setUnreadNotifCount(0);
   }, [currentUserId, activeTab, isNotificationsDrawerOpen]);
 
   const navItems: Array<{

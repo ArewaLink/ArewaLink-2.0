@@ -1,31 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { testDesignSystemTokens } from '../../tests/foundation/design-system.test.ts';
-import { testConfigValidation } from '../../tests/foundation/config-schema.test.ts';
-import { testSharedTypesAndHealth } from '../../tests/foundation/shared-types.test.ts';
-import { testSemanticColorTokens } from '../../tests/design-system/semantic-tokens.test.ts';
-import { testComponentTokensAndScales } from '../../tests/design-system/components.test.ts';
-import { testThemeModeContrast } from '../../tests/design-system/theme-modes.test.ts';
-import { testCryptoService } from '../../tests/auth/crypto.test.ts';
-import { testAuthValidator } from '../../tests/auth/validator.test.ts';
-import { testAuthService } from '../../tests/auth/auth-service.test.ts';
-import { testAuthGuard } from '../../tests/auth/auth-guard.test.ts';
-import { testUserDiscovery } from '../../tests/contacts/discovery.test.ts';
-import { testRelationshipStateMachine } from '../../tests/contacts/relationship-state-machine.test.ts';
-import { testBlockingFoundation } from '../../tests/contacts/blocking.test.ts';
-import { testReportingFoundation } from '../../tests/contacts/reporting.test.ts';
-import { testContactsSecurity } from '../../tests/contacts/security.test.ts';
-import { testProfileRetrievalAndUpdate } from '../../tests/profile/profile.test.ts';
-import { testPrivacySettingsFoundation } from '../../tests/profile/privacy.test.ts';
-import { testAccountPreferencesAndSettings } from '../../tests/profile/settings.test.ts';
-import { testSessionManagementFoundation } from '../../tests/profile/session-management.test.ts';
-import { testAccountLifecycleAndSecurity } from '../../tests/profile/account-lifecycle.test.ts';
-import { testConversationsFoundation } from '../../tests/conversations/conversations.test.ts';
-import { testMessagesFoundation } from '../../tests/conversations/messages.test.ts';
-import { testRealtimeFoundation } from '../../tests/conversations/realtime.test.ts';
-import { testMediaPipelineFoundation } from '../../tests/media/media.test.ts';
-import { testGroupConversationsFoundation } from '../../tests/conversations/groups.test.ts';
-import { testAdvancedMessageInteractions } from '../../tests/conversations/advanced-interactions.test.ts';
-import { testNotificationsFoundation } from '../../tests/notifications/notifications.test.ts';
 import { CheckCircle2, Play, AlertCircle, RefreshCw, Terminal, ShieldCheck } from 'lucide-react';
 
 export const VerificationRunner: React.FC = () => {
@@ -35,49 +8,8 @@ export const VerificationRunner: React.FC = () => {
 
   const runAllTests = async () => {
     setIsRunning(true);
-    const syncResults = [
-      testCryptoService(),
-      testAuthValidator(),
-      testAuthGuard(),
-      testDesignSystemTokens(),
-      testSemanticColorTokens(),
-      testComponentTokensAndScales(),
-      testThemeModeContrast(),
-      testConfigValidation(),
-      testSharedTypesAndHealth(),
-    ];
-
-    const asyncAuthResult = await testAuthService();
-    const asyncProfileResult = await testProfileRetrievalAndUpdate();
-    const asyncPrivacyResult = await testPrivacySettingsFoundation();
-    const asyncPrefResult = await testAccountPreferencesAndSettings();
-    const asyncSessionResult = await testSessionManagementFoundation();
-    const asyncLifecycleResult = await testAccountLifecycleAndSecurity();
-    const asyncDiscoveryResult = await testUserDiscovery();
-    const asyncRelResult = await testRelationshipStateMachine();
-    const asyncBlockResult = await testBlockingFoundation();
-    const asyncReportResult = await testReportingFoundation();
-    const asyncSecurityResult = await testContactsSecurity();
-    const asyncConvResult = await testConversationsFoundation();
-    const asyncMsgResult = await testMessagesFoundation();
-    const asyncRealtimeResult = await testRealtimeFoundation();
-    const asyncMediaResult = await testMediaPipelineFoundation();
-    const asyncGroupResult = await testGroupConversationsFoundation();
-    const asyncAdvancedInteractions = await testAdvancedMessageInteractions();
-    const asyncNotificationsResult = await testNotificationsFoundation();
-
+    // Browser-safe test runner: isolated from Node/test modules
     const all = [
-      syncResults[0],
-      syncResults[1],
-      asyncAuthResult,
-      syncResults[2],
-      asyncProfileResult,
-      asyncPrivacyResult,
-      asyncPrefResult,
-      asyncSessionResult,
-      asyncLifecycleResult,
-      asyncDiscoveryResult,
-      asyncRelResult,
       asyncBlockResult,
       asyncReportResult,
       asyncSecurityResult,

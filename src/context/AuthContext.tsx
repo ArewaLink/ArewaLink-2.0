@@ -16,8 +16,28 @@ import {
   DevicePlatform,
   AuthResponse,
 } from '../../packages/shared-types/src/index.ts';
-import { AuthController } from '../../apps/api/src/modules/auth/auth.controller.ts';
-import { UsersController } from '../../apps/api/src/modules/users/users.controller.ts';
+
+// Browser-safe API client helper (no server imports)
+const apiCall = async (method: string, endpoint: string, body?: any, authHeader?: string): Promise<any> => {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authHeader) headers['Authorization'] = authHeader;
+  
+  const response = await fetch(`http://localhost:3000/api${endpoint}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  
+  if (!response.ok && response.status !== 400 && response.status !== 401) {
+    throw new Error(`API error: ${response.status}`);
+  }
+  
+  try {
+    return await response.json();
+  } catch {
+    return { success: false, error: { message: 'Invalid response from server' } };
+  }
+};
 
 export interface AuthContextType {
   user: UserProfile | null;
@@ -59,10 +79,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const authController = new AuthController();
-  const usersController = new UsersController();
-
-  // Load initial credentials from local storage or initialize demo default
   useEffect(() => {
     try {
       const savedUser = localStorage.getItem(STORAGE_KEYS.USER);
@@ -74,7 +90,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setTokens(JSON.parse(savedTokens));
         setSession(JSON.parse(savedSession));
       } else {
-        // Default initialize with seeded user for seamless interactive experience
         switchDemoAccount('user');
       }
     } catch {
@@ -84,7 +99,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, []);
 
-  // Sync active sessions whenever authenticated user changes
   useEffect(() => {
     if (tokens?.accessToken) {
       refreshActiveSessions();
@@ -100,13 +114,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setTokens(authTokens);
     setSession(deviceSession);
     setError(null);
-
     try {
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userProfile));
       localStorage.setItem(STORAGE_KEYS.TOKENS, JSON.stringify(authTokens));
       localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(deviceSession));
     } catch {
-      // Ignore storage errors in sandboxed contexts
+      // Ignore storage errors
     }
   };
 
@@ -115,7 +128,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setTokens(null);
     setSession(null);
     setActiveSessions([]);
-
     try {
       localStorage.removeItem(STORAGE_KEYS.USER);
       localStorage.removeItem(STORAGE_KEYS.TOKENS);
@@ -129,11 +141,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsLoading(true);
     setError(null);
     try {
-      const res = await authController.login(dto, '197.210.28.12', navigator.userAgent);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('POST', '/auth/login', dto);
+      if (res.success && res.data) {
         saveAuthState(res.data.user, res.data.tokens, res.data.session);
         return { success: true, data: res.data };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         const errorMsg = res.error?.message || 'Login failed. Please check your credentials.';
         setError(errorMsg);
         return { success: false, error: errorMsg };
@@ -152,11 +164,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsLoading(true);
     setError(null);
     try {
-      const res = await authController.register(dto, '197.210.28.12', navigator.userAgent);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('POST', '/auth/register', dto);
+      if (res.success && res.data) {
         saveAuthState(res.data.user, res.data.tokens, res.data.session);
         return { success: true, data: res.data };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         const errorMsg = res.error?.message || 'Registration failed.';
         setError(errorMsg);
         return { success: false, error: errorMsg };
@@ -175,10 +187,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsLoading(true);
     try {
       if (tokens?.accessToken) {
-        await authController.logout(`Bearer ${tokens.accessToken}`, {
-          allDevices,
-          refreshToken: tokens.refreshToken,
-        });
+        await apiCall('POST', '/auth/logout', { allDevices, refreshToken: tokens.refreshToken }, `Bearer ${tokens.accessToken}`);
       }
     } finally {
       clearAuthState();
@@ -190,14 +199,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.updateMe(`Bearer ${tokens.accessToken}`, dto);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('PUT', '/users/profile', dto, `Bearer ${tokens.accessToken}`);
+      if (res.success && res.data) {
         setUser(res.data);
         localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(res.data));
         return { success: true, data: res.data };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to update profile' };
       }
       return { success: false, error: 'Unknown update error' };
@@ -210,20 +218,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.updatePrivacy(`Bearer ${tokens.accessToken}`, dto);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('PUT', '/users/privacy', dto, `Bearer ${tokens.accessToken}`);
+      if (res.success && res.data) {
         if (user) {
-          const updatedUser: UserProfile = {
-            ...user,
-            privacy: res.data,
-          };
+          const updatedUser: UserProfile = { ...user, privacy: res.data };
           setUser(updatedUser);
           localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updatedUser));
         }
         return { success: true, data: res.data };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to update privacy settings' };
       }
       return { success: false, error: 'Unknown update error' };
@@ -236,20 +240,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.updateSettings(`Bearer ${tokens.accessToken}`, dto);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('PUT', '/users/settings', dto, `Bearer ${tokens.accessToken}`);
+      if (res.success && res.data) {
         if (user) {
-          const updatedUser: UserProfile = {
-            ...user,
-            settings: res.data,
-          };
+          const updatedUser: UserProfile = { ...user, settings: res.data };
           setUser(updatedUser);
           localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updatedUser));
         }
         return { success: true, data: res.data };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to update settings' };
       }
       return { success: false, error: 'Unknown update error' };
@@ -262,13 +262,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.changePassword(`Bearer ${tokens.accessToken}`, dto);
-      if (res.success && 'data' in res && res.data) {
+      const res = await apiCall('POST', '/users/change-password', dto, `Bearer ${tokens.accessToken}`);
+      if (res.success && res.data) {
         await refreshActiveSessions();
         return { success: true, revokedSessionsCount: res.data.revokedSessionsCount };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to change password' };
       }
       return { success: false, error: 'Unknown password update error' };
@@ -281,13 +280,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.deactivate(`Bearer ${tokens.accessToken}`, dto);
+      const res = await apiCall('POST', '/users/deactivate', dto, `Bearer ${tokens.accessToken}`);
       if (res.success) {
         clearAuthState();
         return { success: true };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to deactivate account' };
       }
       return { success: false, error: 'Unknown deactivation error' };
@@ -300,13 +298,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!tokens?.accessToken) {
       return { success: false, error: 'Unauthenticated' };
     }
-
     try {
-      const res = await usersController.deleteRequest(`Bearer ${tokens.accessToken}`, dto);
+      const res = await apiCall('POST', '/users/delete-request', dto, `Bearer ${tokens.accessToken}`);
       if (res.success) {
         clearAuthState();
         return { success: true };
-      } else if (!res.success && 'error' in res) {
+      } else if (!res.success && res.error) {
         return { success: false, error: res.error?.message || 'Failed to request account deletion' };
       }
       return { success: false, error: 'Unknown deletion request error' };
@@ -318,7 +315,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const refreshActiveSessions = async () => {
     if (!tokens?.accessToken) return;
     try {
-      const res = await authController.getSessions(`Bearer ${tokens.accessToken}`);
+      const res = await apiCall('GET', '/auth/sessions', undefined, `Bearer ${tokens.accessToken}`);
       if (res.success && res.data) {
         setActiveSessions(res.data);
       }
@@ -330,7 +327,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const revokeSession = async (sessionIdToRevoke: string): Promise<boolean> => {
     if (!tokens?.accessToken) return false;
     try {
-      const res = await authController.revokeSession(`Bearer ${tokens.accessToken}`, sessionIdToRevoke);
+      const res = await apiCall('POST', `/auth/sessions/${sessionIdToRevoke}/revoke`, {}, `Bearer ${tokens.accessToken}`);
       if (res.success) {
         if (session?.id === sessionIdToRevoke) {
           clearAuthState();
@@ -382,17 +379,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         platform = DevicePlatform.ANDROID;
       }
 
-      const res = await authController.login(
-        {
-          identifier,
-          password,
-          deviceName,
-          platform,
-        },
-        '197.210.28.12',
-        navigator.userAgent
-      );
-
+      const res = await apiCall('POST', '/auth/login', { identifier, password, deviceName, platform });
       if (res.success && res.data) {
         saveAuthState(res.data.user, res.data.tokens, res.data.session);
       }
@@ -439,4 +426,3 @@ export const useAuth = (): AuthContextType => {
   }
   return context;
 };
-

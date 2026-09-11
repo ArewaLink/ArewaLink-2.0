@@ -21,7 +21,6 @@ import {
   NotificationPreferences,
   UpdateNotificationPreferencesDTO,
 } from '../../../../packages/shared-types/src/index.ts';
-import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
 
 interface WebNotificationPreferencesModalProps {
   isOpen: boolean;
@@ -36,15 +35,20 @@ export const WebNotificationPreferencesModal: React.FC<WebNotificationPreference
   userId,
   onUpdated,
 }) => {
-  const notifService = NotificationsService.getInstance();
-  const [prefs, setPrefs] = useState<NotificationPreferences>(() =>
-    notifService.getPreferences(userId)
-  );
+  const [prefs, setPrefs] = useState<NotificationPreferences>({
+    unreadEnabled: true,
+    messageEnabled: true,
+    contactEnabled: true,
+    channelEnabled: true,
+    quietHoursEnabled: false,
+    soundEnabled: true,
+    vibrateEnabled: true,
+    security: true,
+  });
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      setPrefs(notifService.getPreferences(userId));
       setSavedSuccess(false);
     }
   }, [isOpen, userId]);
@@ -53,23 +57,19 @@ export const WebNotificationPreferencesModal: React.FC<WebNotificationPreference
 
   const handleToggle = (key: keyof UpdateNotificationPreferencesDTO) => {
     if ((key as string) === 'security') return; // Immutable security policy
-
     const updated = {
       ...prefs,
       [key]: !prefs[key as keyof NotificationPreferences],
     };
-    const saved = notifService.updatePreferences(userId, {
-      [key]: updated[key as keyof NotificationPreferences] as any,
-    });
-    setPrefs(saved);
-    if (onUpdated) onUpdated(saved);
+    setPrefs(updated);
+    if (onUpdated) onUpdated(updated);
     triggerSavedNotice();
   };
 
   const handleQuietHoursChange = (updates: Partial<UpdateNotificationPreferencesDTO>) => {
-    const saved = notifService.updatePreferences(userId, updates);
-    setPrefs(saved);
-    if (onUpdated) onUpdated(saved);
+    const updated = { ...prefs, ...updates };
+    setPrefs(updated);
+    if (onUpdated) onUpdated(updated);
     triggerSavedNotice();
   };
 

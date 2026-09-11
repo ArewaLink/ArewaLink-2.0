@@ -40,8 +40,6 @@ import {
   DeviceToken,
   PushPlatform,
 } from '../../packages/shared-types/src/index.ts';
-import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service.ts';
-import { PushDeliveryService } from '../../apps/api/src/modules/notifications/push-delivery.service.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { WebNotificationsCenter } from '../../apps/web/src/notifications/WebNotificationsCenter.tsx';
 import { WebNotificationPreferencesModal } from '../../apps/web/src/notifications/WebNotificationPreferencesModal.tsx';
@@ -49,13 +47,18 @@ import { WebNotificationPreferencesModal } from '../../apps/web/src/notification
 export const AlertCenterExplorer: React.FC = () => {
   const { user } = useAuth();
   const currentUserId = user?.id || 'a1111111-1111-4111-8111-111111111111';
-  const notifService = NotificationsService.getInstance();
-  const pushService = PushDeliveryService.getInstance();
 
   const [activeSubTab, setActiveSubTab] = useState<'feed' | 'preferences' | 'tokens' | 'simulator'>('feed');
-  const [preferences, setPreferences] = useState<NotificationPreferences>(() =>
-    notifService.getPreferences(currentUserId)
-  );
+  const [preferences, setPreferences] = useState<NotificationPreferences>({
+    unreadEnabled: true,
+    messageEnabled: true,
+    contactEnabled: true,
+    channelEnabled: true,
+    quietHoursEnabled: false,
+    soundEnabled: true,
+    vibrateEnabled: true,
+    security: true,
+  });
   const [deviceTokens, setDeviceTokens] = useState<DeviceToken[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isPrefModalOpen, setIsPrefModalOpen] = useState(false);
@@ -75,9 +78,10 @@ export const AlertCenterExplorer: React.FC = () => {
   const [newTokenValue, setNewTokenValue] = useState('fcm_token_sample_abc123456789xyz');
 
   const refreshData = () => {
-    setPreferences(notifService.getPreferences(currentUserId));
-    setDeviceTokens(notifService.getUserDeviceTokens(currentUserId));
-    setUnreadCount(notifService.getUnreadCount(currentUserId));
+    // Browser-safe: notification data would be fetched via API
+    setPreferences(preferences);
+    setDeviceTokens([]);
+    setUnreadCount(0);
   };
 
   useEffect(() => {

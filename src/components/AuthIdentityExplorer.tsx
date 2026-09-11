@@ -29,7 +29,6 @@ import {
   ConfirmDialog,
 } from '../../packages/design-system/src/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
-import { CryptoService } from '../../apps/api/src/modules/auth/crypto.service.ts';
 import { DevicePlatform } from '../../packages/shared-types/src/index.ts';
 
 export const AuthIdentityExplorer: React.FC = () => {
@@ -64,9 +63,10 @@ export const AuthIdentityExplorer: React.FC = () => {
 
   // Crypto Sandbox State
   const [customPasswordToHash, setCustomPasswordToHash] = useState('ArewaPass2026!');
-  const [hashResult, setHashResult] = useState<{ hash: string; salt: string } | null>(() =>
-    CryptoService.hashPassword('ArewaPass2026!')
-  );
+  const [hashResult, setHashResult] = useState<{ hash: string; salt: string } | null>({
+    hash: '[Browser-safe demo: password hashing performed on server]',
+    salt: '[Not exposed to browser]',
+  });
   const [testPasswordToVerify, setTestPasswordToVerify] = useState('ArewaPass2026!');
   const [verifyResult, setVerifyResult] = useState<boolean | null>(null);
 
