@@ -89,11 +89,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setUser(JSON.parse(savedUser));
         setTokens(JSON.parse(savedTokens));
         setSession(JSON.parse(savedSession));
-      } else {
-        switchDemoAccount('user');
       }
     } catch {
-      switchDemoAccount('user');
+      clearAuthState();
     } finally {
       setIsLoading(false);
     }
@@ -383,6 +381,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (res.success && res.data) {
         saveAuthState(res.data.user, res.data.tokens, res.data.session);
       }
+    } catch {
+      // Demo account switching is optional when the API is unavailable.
     } finally {
       setIsLoading(false);
     }

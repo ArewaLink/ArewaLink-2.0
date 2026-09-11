@@ -19,8 +19,7 @@ import {
   Conversation,
   CreateGroupConversationDTO,
 } from '../../../../packages/shared-types/src/index.ts';
-import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
-import { ContactsModule } from '../../../api/src/modules/contacts/contacts.module.ts';
+import { BrowserConversationsModule as ConversationsModule, BrowserContactsModule as ContactsModule } from '../../../../src/lib/browserApi.ts';
 
 interface CreateGroupModalProps {
   isOpen: boolean;

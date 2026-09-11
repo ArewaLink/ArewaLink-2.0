@@ -24,9 +24,7 @@ import {
   CallHistoryItem,
   ConversationType,
 } from '../../../../packages/shared-types/src/index.ts';
-import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
-import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
-import { RealtimeService } from '../../../api/src/modules/realtime/realtime.service.ts';
+import { BrowserCallsService as CallsService, BrowserConversationsModule as ConversationsModule, BrowserRealtimeService as RealtimeService } from '../../../../src/lib/browserApi.ts';
 import { Avatar, Badge } from '../../../../packages/design-system/src/index.ts';
 import { useAuth } from '../../../../src/context/AuthContext.tsx';
 import { MobileActiveCallScreen } from './MobileActiveCallScreen.tsx';

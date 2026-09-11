@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { UsersRound } from 'lucide-react';
-import { CommunitiesController } from '../../../api/src/modules/communities/communities.controller.ts';
+import { BrowserCommunitiesController as CommunitiesController } from '../../../../src/lib/browserApi.ts';
 import { Community } from '../../../../packages/shared-types/src/index.ts';
 import { useAuth } from '../../../../src/context/AuthContext.tsx';
 import { EmptyState } from '../../../../packages/design-system/src/index.ts';

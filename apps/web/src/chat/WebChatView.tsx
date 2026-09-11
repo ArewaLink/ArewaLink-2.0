@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  BrowserConversationsModule as ConversationsModule,
+  BrowserMessagesModule as MessagesModule,
+  BrowserContactsModule as ContactsModule,
+  BrowserMediaModule as MediaModule,
+  BrowserRealtimeService as RealtimeService,
+  BrowserLocationModule as LocationModule,
+} from '../../../../src/lib/browserApi.ts';
+import {
   MessageSquare,
   Search,
   Send,
@@ -1887,26 +1895,3 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
     </div>
   );
 };
-    const handleMessageExpired = (event: { messageId: string; conversationId: string; expiredAt: string }) => {
-      if (event.conversationId === selectedConversationId) setMessages((prev) => prev.map((m) => m.id === event.messageId ? { ...m, isDeleted: true, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [], deletedAt: event.expiredAt } : m));
-    };
-  realtime.on('message:expired', handleMessageExpired);
-  realtime.off('message:expired', handleMessageExpired);
-
-  const handleDisappearingDurationChange = async (duration: DisappearingMessageDuration) => {
-    if (!authHeader || !selectedConversationId) return;
-    const result = await msgController.setDisappearingPolicy(authHeader, selectedConversationId, { duration });
-    if (result.success && result.data) {
-      setDisappearingDuration(result.data.duration);
-      setActiveConversationDetail((previous) => previous ? { ...previous, disappearingDuration: result.data!.duration, disappearingConfiguredBy: result.data!.configuredBy, disappearingConfiguredAt: result.data!.configuredAt } : previous);
-    }
-  };
-                {activeConversationDetail && (selectedConversation.type !== ConversationType.GROUP || [ConversationMemberRole.OWNER, ConversationMemberRole.ADMIN].includes(activeConversationDetail.members?.find((m) => m.userId === user?.userId)?.role as ConversationMemberRole)) && (
-                  <select value={disappearingDuration} onChange={(event) => handleDisappearingDurationChange(Number(event.target.value) as DisappearingMessageDuration)} className="ml-2 max-w-[110px] rounded border border-[#24322B] bg-[#0F1411] px-1.5 py-1 text-[10px] text-[#D2E8DD]" title="Disappearing messages">
-                    <option value={DisappearingMessageDuration.OFF}>Messages: Off</option>
-                    <option value={DisappearingMessageDuration.HOURS_24}>Messages: 24h</option>
-                    <option value={DisappearingMessageDuration.DAYS_7}>Messages: 7d</option>
-                    <option value={DisappearingMessageDuration.DAYS_30}>Messages: 30d</option>
-                  </select>
-                )}
-                          {msg.expiresAt && !isDeleted && <span className="text-[#D4AF37]">expires {new Date(msg.expiresAt).toLocaleDateString()}</span>}

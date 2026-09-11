@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Info, Check, CheckCheck, Clock, X, Loader2, User } from 'lucide-react';
 import { Button, Avatar, Badge } from '../../../../packages/design-system/src/index.ts';
 import { Message, MessageDetailsResponse } from '../../../../packages/shared-types/src/index.ts';
-import { MessagesModule } from '../../../api/src/modules/messages/messages.module.ts';
+import { BrowserMessagesModule as MessagesModule } from '../../../../src/lib/browserApi.ts';
 
 interface MessageDetailsModalProps {
   isOpen: boolean;

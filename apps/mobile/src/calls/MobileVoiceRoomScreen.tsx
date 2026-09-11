@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Mic, MicOff, PhoneOff, X } from 'lucide-react';
-import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
+import { BrowserCallsService as CallsService } from '../../../../src/lib/browserApi.ts';
 import { VoiceRoom } from '../../../../packages/shared-types/src/index.ts';
 
 interface MobileVoiceRoomScreenProps {

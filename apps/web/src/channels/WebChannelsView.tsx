@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, BellOff, Radio, Send } from 'lucide-react';
-import { ChannelsController } from '../../../api/src/modules/channels/channels.controller.ts';
+import { BrowserChannelsController as ChannelsController } from '../../../../src/lib/browserApi.ts';
 import { BroadcastChannel, ChannelPublication } from '../../../../packages/shared-types/src/index.ts';
 import { useAuth } from '../../../../src/context/AuthContext.tsx';
 import { Avatar, EmptyState } from '../../../../packages/design-system/src/index.ts';

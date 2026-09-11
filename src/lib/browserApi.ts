@@ -1,0 +1,169 @@
+import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+
+type ApiEnvelope<T = any> = { success?: boolean; data?: T; [key: string]: any };
+
+type Listener = (payload: any) => void;
+
+async function request<T = any>(path: string, authHeader?: string, options: RequestInit = {}): Promise<ApiEnvelope<T>> {
+  const headers = new Headers(options.headers);
+  headers.set('Accept', 'application/json');
+  if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+  const resolvedAuth = authHeader?.startsWith('Bearer ')
+    ? authHeader
+    : (() => {
+        try {
+          const tokens = JSON.parse(localStorage.getItem('arewalink_auth_tokens') || 'null');
+          return tokens?.accessToken ? `Bearer ${tokens.accessToken}` : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+  if (resolvedAuth) headers.set('Authorization', resolvedAuth);
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || data?.message || `API request failed (${response.status})`);
+  if (data && data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
+    return { ...data, ...data.data };
+  }
+  return data;
+}
+
+const json = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+
+export class BrowserConversationsController {
+  listUserConversations(auth?: string) { return request('/api/v1/conversations', auth); }
+  getConversationById(auth: string | undefined, conversationId: string) { return request(`/api/v1/conversations/${conversationId}`, auth); }
+  createOrGetDirectConversation(auth: string | undefined, body: unknown) { return request('/api/v1/conversations/direct', auth, json(body)); }
+  createGroupConversation(auth: string | undefined, body: unknown) { return request('/api/v1/conversations/group', auth, json(body)); }
+  getGroupMembers(auth: string | undefined, conversationId: string) { return request(`/api/v1/conversations/${conversationId}/members`, auth); }
+  updateGroup(auth: string | undefined, conversationId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}`, auth, { ...json(body), method: 'PATCH' }); }
+  addGroupMembers(auth: string | undefined, conversationId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/members`, auth, json(body)); }
+  updateMemberRole(auth: string | undefined, conversationId: string, userId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/members/${userId}/role`, auth, { ...json(body), method: 'PATCH' }); }
+  transferGroupOwnership(auth: string | undefined, conversationId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/ownership`, auth, json(body)); }
+  removeGroupMember(auth: string | undefined, conversationId: string, userId: string) { return request(`/api/v1/conversations/${conversationId}/members/${userId}`, auth, { method: 'DELETE' }); }
+  leaveGroup(auth: string | undefined, conversationId: string, body?: unknown) { return request(`/api/v1/conversations/${conversationId}/leave`, auth, json(body || {})); }
+  disbandGroup(auth: string | undefined, conversationId: string) { return request(`/api/v1/conversations/${conversationId}`, auth, { method: 'DELETE' }); }
+}
+
+export class BrowserMessagesController {
+  getMessages(auth: string | undefined, conversationId: string) { return request(`/api/v1/conversations/${conversationId}/messages`, auth); }
+  getSyncChanges(auth: string | undefined, cursor?: string) { return request(`/api/v1/conversations/sync?since=${encodeURIComponent(cursor || '')}`, auth); }
+  markAsRead(auth: string | undefined, conversationId: string, body: unknown = {}) { return request(`/api/v1/conversations/${conversationId}/read`, auth, json(body)); }
+  sendMessage(auth: string | undefined, conversationId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages`, auth, json(body)); }
+  editMessage(auth: string | undefined, conversationId: string, messageId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}`, auth, { ...json(body), method: 'PATCH' }); }
+  reactToMessage(auth: string | undefined, conversationId: string, messageId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/reactions`, auth, json(body)); }
+  deleteMessage(auth: string | undefined, conversationId: string, messageId: string) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}`, auth, { method: 'DELETE' }); }
+  pinMessage(auth: string | undefined, conversationId: string, messageId: string, pinned: boolean) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/pin`, auth, json({ pinned })); }
+  unsaveMessage(auth: string | undefined, messageId: string) { return request(`/api/v1/messages/${messageId}/save`, auth, { method: 'DELETE' }); }
+  getMessageDetails(auth: string | undefined, conversationId: string, messageId: string) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/details`, auth); }
+}
+
+export class BrowserContactsController {
+  getUserPresence(auth: string | undefined, userId: string) { return request(`/api/v1/users/${userId}/presence`, auth); }
+  searchUsers(auth: string | undefined, query: string) { return request(`/api/v1/users/search?q=${encodeURIComponent(query)}`, auth); }
+  getContacts(auth?: string) { return request('/api/v1/contacts', auth); }
+  getPendingRequests(auth?: string) { return request('/api/v1/contacts/requests', auth); }
+  getBlockedUsers(auth?: string) { return request('/api/v1/blocks', auth); }
+  getUserProfile(auth: string | undefined, userId: string) { return request(`/api/v1/users/${userId}`, auth); }
+  sendRequest(auth: string | undefined, body: unknown) { return request('/api/v1/contacts/request', auth, json(body)); }
+  acceptRequest(auth: string | undefined, id: string) { return request(`/api/v1/contacts/${id}/accept`, auth, json({})); }
+  declineRequest(auth: string | undefined, id: string) { return request(`/api/v1/contacts/${id}/decline`, auth, json({})); }
+  cancelRequest(auth: string | undefined, id: string) { return request(`/api/v1/contacts/${id}/cancel`, auth, json({})); }
+  removeContact(auth: string | undefined, userId: string) { return request(`/api/v1/contacts/user/${userId}`, auth, { method: 'DELETE' }); }
+  blockUser(auth: string | undefined, body: unknown) { return request('/api/v1/blocks', auth, json(body)); }
+  unblockUser(auth: string | undefined, userId: string) { return request(`/api/v1/blocks/${userId}`, auth, { method: 'DELETE' }); }
+  reportUser(auth: string | undefined, body: unknown) { return request('/api/v1/reports', auth, json(body)); }
+}
+
+export class BrowserMediaController {
+  initUpload(auth: string | undefined, body: unknown) { return request('/api/v1/media/upload/init', auth, json(body)); }
+  uploadData(auth: string | undefined, attachmentId: string, file: Blob | File) { return request(`/api/v1/media/upload/${attachmentId}/data`, auth, { method: 'POST', body: file }); }
+}
+
+export class BrowserCallsService {
+  static getInstance() { return new BrowserCallsService(); }
+  getCallHistory(auth: string | undefined) { return request('/api/v1/calls/history?limit=50&offset=0', auth); }
+  getCallSession(auth: string | undefined, callId: string) { return request(`/api/v1/calls/${callId}`, auth); }
+  initiateCall(auth: string | undefined, body: unknown) { return request('/api/v1/calls/initiate', auth, json(body)); }
+  respondToCall(auth: string | undefined, callId: string, action: string) { return request(`/api/v1/calls/${callId}/respond`, auth, json({ action })); }
+  markConnected(auth: string | undefined, callId: string) { return request(`/api/v1/calls/${callId}/connected`, auth, json({})); }
+  updateMediaState(auth: string | undefined, callId: string, body: unknown) { return request(`/api/v1/calls/${callId}/media`, auth, { ...json(body), method: 'PATCH' }); }
+  endCall(auth: string | undefined, callId: string, reason: string) { return request(`/api/v1/calls/${callId}/end`, auth, json({ reason })); }
+  createVoiceRoom(auth: string | undefined, body: unknown) { return request('/api/v1/voice-rooms', auth, json(body)); }
+  getVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}`, auth); }
+  joinVoiceRoom(auth: string | undefined, roomId: string, body: unknown) { return request(`/api/v1/voice-rooms/${roomId}/join`, auth, json(body)); }
+  leaveVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}/leave`, auth, json({})); }
+  updateVoiceRoomMedia(auth: string | undefined, roomId: string, body: unknown) { return request(`/api/v1/voice-rooms/${roomId}/media`, auth, { ...json(body), method: 'PATCH' }); }
+  endVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}`, auth, { method: 'DELETE' }); }
+}
+
+export class BrowserLocationService {
+  start(auth: string | undefined, body: unknown) { return request('/api/v1/location/start', auth, json(body)); }
+  end(auth: string | undefined, locationId: string) { return request(`/api/v1/location/${locationId}/end`, auth, json({})); }
+}
+
+class BrowserRealtimeService {
+  private listeners = new Map<string, Set<Listener>>();
+  static getInstance() { return new BrowserRealtimeService(); }
+  on(event: string, listener: Listener) { if (!this.listeners.has(event)) this.listeners.set(event, new Set()); this.listeners.get(event)!.add(listener); }
+  off(event: string, listener: Listener) { this.listeners.get(event)?.delete(listener); }
+  handleConnection() {}
+  handleDisconnect() {}
+  subscribeToConversationRoom() {}
+  unsubscribeFromConversationRoom() {}
+  sendTypingIndicator() {}
+  subscribeToChannelRoom() {}
+  unsubscribeFromChannelRoom() {}
+}
+
+export { BrowserRealtimeService };
+
+export class BrowserNotificationsService {
+  static getInstance() { return new BrowserNotificationsService(); }
+  async getNotifications(auth: string | undefined, options: { category?: NotificationCategory } = {}) { return request(`/api/v1/notifications${options.category ? `?category=${encodeURIComponent(options.category)}` : ''}`, auth); }
+  async getPreferences(auth: string | undefined) { return request('/api/v1/notification-preferences', auth); }
+  async markAsRead(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}/read`, auth, { method: 'PATCH' }); }
+  async markAllAsRead(auth: string | undefined, category?: NotificationCategory) { return request('/api/v1/notifications/read-all', auth, json(category ? { category } : {})); }
+  async deleteNotification(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}`, auth, { method: 'DELETE' }); }
+  async notifyNewMessage() { return undefined; }
+  async notifyMessageReaction() { return undefined; }
+  async notifySecurityLogin() { return undefined; }
+}
+
+export class BrowserChannelsController {
+  list(auth: string | undefined, query: { limit?: number; offset?: number }) { return request(`/api/v1/channels?limit=${query.limit || 20}&offset=${query.offset || 0}`, auth); }
+  subscribe(auth: string | undefined, channelId: string) { return request(`/api/v1/channels/${channelId}/subscribe`, auth, json({})); }
+  publications(auth: string | undefined, channelId: string, query: { limit?: number }) { return request(`/api/v1/channels/${channelId}/publications?limit=${query.limit || 20}`, auth); }
+  publish(auth: string | undefined, channelId: string, body: unknown) { return request(`/api/v1/channels/${channelId}/publications`, auth, json(body)); }
+}
+
+export class BrowserCommunitiesController {
+  discover(auth: string | undefined, query: { limit?: number; offset?: number }) { return request(`/api/v1/communities?limit=${query.limit || 20}&offset=${query.offset || 0}`, auth); }
+}
+
+export class BrowserSearchController {
+  search(auth: string | undefined, query: string, scope = 'all', limit = 20, offset = 0) { return request(`/api/v1/search?q=${encodeURIComponent(query)}&scope=${scope}&limit=${limit}&offset=${offset}`, auth); }
+}
+
+export class BrowserConversationsModule {
+  static getController() { return new BrowserConversationsController(); }
+  static getService() { return new BrowserConversationsController(); }
+}
+
+export class BrowserMessagesModule {
+  static getController() { return new BrowserMessagesController(); }
+}
+
+export class BrowserContactsModule {
+  static getController() { return new BrowserContactsController(); }
+}
+
+export class BrowserMediaModule {
+  static getController() { return new BrowserMediaController(); }
+}
+
+export class BrowserLocationModule {
+  static getService() { return new BrowserLocationService(); }
+}

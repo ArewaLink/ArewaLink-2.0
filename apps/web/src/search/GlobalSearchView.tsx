@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MessageSquare, Search, Users, X } from 'lucide-react';
-import { SearchController } from '../../../api/src/modules/search/search.controller.ts';
+import { BrowserSearchController as SearchController } from '../../../../src/lib/browserApi.ts';
 import { GlobalSearchResponse, GlobalSearchResult } from '../../../../packages/shared-types/src/index.ts';
 
 interface GlobalSearchViewProps {

@@ -31,7 +31,7 @@ import {
   PresenceIndicator,
 } from '../../../../packages/design-system/src/index.ts';
 import { useAuth } from '../../../../src/context/AuthContext.tsx';
-import { ContactsController } from '../../../api/src/modules/contacts/contacts.controller.ts';
+import { BrowserContactsController as ContactsController } from '../../../../src/lib/browserApi.ts';
 import {
   ContactSummary,
   DiscoverableUser,

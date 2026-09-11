@@ -18,7 +18,7 @@ import {
   NotificationPriority,
   NotificationType,
 } from '../../../../packages/shared-types/src/index.ts';
-import { NotificationsService } from '../../../api/src/modules/notifications/notifications.service.ts';
+import { BrowserNotificationsService as NotificationsService } from '../../../../src/lib/browserApi.ts';
 
 interface MobileNotificationsViewProps {
   userId: string;

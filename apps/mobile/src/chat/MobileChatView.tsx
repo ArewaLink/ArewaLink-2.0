@@ -48,16 +48,11 @@ import {
   CallType,
   LiveLocationSession,
 } from '../../../../packages/shared-types/src/index.ts';
-import { ConversationsModule } from '../../../api/src/modules/conversations/conversations.module.ts';
-import { MessagesModule } from '../../../api/src/modules/messages/messages.module.ts';
-import { ContactsModule } from '../../../api/src/modules/contacts/contacts.module.ts';
-import { MediaModule } from '../../../api/src/modules/media/media.module.ts';
-import { RealtimeService } from '../../../api/src/modules/realtime/realtime.service.ts';
-import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
+import { BrowserConversationsModule as ConversationsModule, BrowserMessagesModule as MessagesModule, BrowserContactsModule as ContactsModule, BrowserMediaModule as MediaModule, BrowserRealtimeService as RealtimeService, BrowserCallsService as CallsService } from '../../../../src/lib/browserApi.ts';
 import { CreateGroupModal } from '../../../web/src/chat/CreateGroupModal.tsx';
 import { GroupInfoModal } from '../../../web/src/chat/GroupInfoModal.tsx';
 import { MobileActiveCallScreen } from '../calls/MobileActiveCallScreen.tsx';
-import { LocationModule } from '../../../api/src/modules/location/location.module.ts';
+import { BrowserLocationModule as LocationModule } from '../../../../src/lib/browserApi.ts';
 
 export const MobileChatView: React.FC = () => {
   const { user, tokens } = useAuth();
@@ -1235,19 +1230,3 @@ export const MobileChatView: React.FC = () => {
     </div>
   );
 };
-    const handleMessageExpired = (event: { messageId: string; conversationId: string; expiredAt: string }) => {
-      if (event.conversationId === activeConvId) setMessages((prev) => prev.map((message) => message.id === event.messageId ? { ...message, isDeleted: true, content: 'This message was deleted', attachments: undefined, poll: undefined, mentions: undefined, reactions: [], deletedAt: event.expiredAt } : message));
-    };
-  realtime.on('message:expired', handleMessageExpired);
-  realtime.off('message:expired', handleMessageExpired);
-
-  const handleDisappearingDurationChange = async (duration: DisappearingMessageDuration) => {
-    if (!authHeader || !activeConvId) return;
-    const result = await msgController.setDisappearingPolicy(authHeader, activeConvId, { duration });
-    if (result.success && result.data) {
-      setDisappearingDuration(result.data.duration);
-      setActiveConvDetail((previous) => previous ? { ...previous, disappearingDuration: result.data!.duration, disappearingConfiguredBy: result.data!.configuredBy, disappearingConfiguredAt: result.data!.configuredAt } : previous);
-    }
-  };
-            {activeConvDetail && (activeConv.type !== ConversationType.GROUP || [ConversationMemberRole.OWNER, ConversationMemberRole.ADMIN].includes(activeConvDetail.members?.find((m) => m.userId === user?.userId)?.role as ConversationMemberRole)) && <select value={disappearingDuration} onChange={(event) => handleDisappearingDurationChange(Number(event.target.value) as DisappearingMessageDuration)} className="max-w-[92px] rounded border border-[#24322B] bg-[#0F1411] px-1 py-1 text-[9px] text-[#D2E8DD]" title="Disappearing messages"><option value={DisappearingMessageDuration.OFF}>Expiry: Off</option><option value={DisappearingMessageDuration.HOURS_24}>Expiry: 24h</option><option value={DisappearingMessageDuration.DAYS_7}>Expiry: 7d</option><option value={DisappearingMessageDuration.DAYS_30}>Expiry: 30d</option></select>}
-                      {msg.expiresAt && !isDeleted && <span className="text-[#D4AF37]">expiring</span>}

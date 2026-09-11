@@ -15,7 +15,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { CallSession, CallType, CallStatus, CallEndReason } from '../../../../packages/shared-types/src/index.ts';
-import { CallsService } from '../../../api/src/modules/calls/calls.service.ts';
+import { BrowserCallsService as CallsService } from '../../../../src/lib/browserApi.ts';
 import { Avatar } from '../../../../packages/design-system/src/index.ts';
 
 interface MobileActiveCallScreenProps {
