@@ -54,11 +54,11 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
                   ArewaLink <span className="text-[#D4AF37]">2.0</span>
                 </h1>
                 <span className="px-2 py-0.5 text-xs font-semibold rounded bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40">
-                  STEP 11 ACTIVE
+                  ROADMAP: STEP 45 VERIFIED
                 </span>
               </div>
               <p className="text-xs text-[#9AAFA5]">
-                NOTIFICATIONS, ALERT CENTER & DELIVERY FOUNDATION
+                ENGINEERING CONSOLE / PRODUCT PREVIEW
               </p>
             </div>
           </div>
@@ -73,7 +73,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
               <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
               <div>
                 <span className="text-[#9AAFA5] block text-[10px]">Current Stage Status:</span>
-                <span className="font-semibold text-[#D4AF37]">STEP 11 ACTIVE</span>
+                <span className="font-semibold text-[#D4AF37]">NEXT: STEP 46 NOT STARTED</span>
               </div>
             </div>
           </div>

@@ -9,7 +9,7 @@
 
 The complete 71-step sequence, dependencies, statuses, governance rules,
 and authorization policy are defined in the [canonical master roadmap](AREWALINK_MASTER_ROADMAP.md).
-The current implementation checkpoint is `a448156fb3bb73f92582ed6d2a967fdd77da58f6` on `main`. Steps 01–13 remain the original verified documentation checkpoint. Later steps have implementation evidence recorded in the master roadmap, but are not marked completed without full roadmap verification evidence.
+The current implementation checkpoint is `b5c451e` on `main`, representing Step 45 implementation. Steps 01–44 are completed and verified in the master roadmap; Step 45 remains implemented pending final verification evidence. Corrective browser-boundary commits are infrastructure work, not roadmap steps.
 
 The repository also contains an additional technical foundation milestone,
 **Payments, Funding & Financial Transaction Foundation**, implemented at the

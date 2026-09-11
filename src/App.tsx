@@ -23,6 +23,18 @@ import { AuthProvider } from './context/AuthContext.tsx';
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('auth-identity');
 
+  if (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/')) {
+    return (
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <WebApplicationShell />
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
       <ToastProvider>
@@ -53,17 +65,17 @@ export default function App() {
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-white">ArewaLink 2.0</span>
                   <span>—</span>
-                  <span>Step 11: Notifications, Alert Center & Delivery Foundation</span>
+                  <span>Current roadmap position: Step 45 verified</span>
                 </div>
 
                 <div className="flex items-center space-x-4">
                   <span className="flex items-center gap-1">
                     <GitBranch className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span className="font-mono">monorepo/step-11</span>
+                    <span className="font-mono">next: step-46-not-started</span>
                   </span>
                   <span className="flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span className="font-semibold text-[#D4AF37]">Step 11 Active</span>
+                    <span className="font-semibold text-[#D4AF37]">Step 45 Verified</span>
                   </span>
                 </div>
               </div>

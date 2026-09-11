@@ -91,8 +91,8 @@ For comprehensive architectural specifications, refer to the `docs/` directory:
 ---
 
 ## 6. Current Step Status
-- **Verified Checkpoint:** `86d7ab8` on `main`
-- **Current Implementation:** STEPS 01–13 — COMPLETED / VERIFIED
-- **Next Authorized Step:** STEP 14 — Global Search & Discovery
+- **Verified Checkpoint:** `b5c451e` on `main` (Step 45 implementation)
+- **Current Implementation:** STEPS 01–44 — COMPLETED / VERIFIED; STEP 45 — IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW
+- **Next Roadmap Step:** STEP 46 — Notification Intelligence & Preference Optimization — NOT STARTED
 - **Roadmap Authority:** [AREWALINK_MASTER_ROADMAP.md](docs/AREWALINK_MASTER_ROADMAP.md)
-- **Status:** STEPS 14–71 — PLANNED / NOT YET IMPLEMENTED.
+- **Corrective Infrastructure:** Browser/server boundary repair commits are not roadmap steps.
