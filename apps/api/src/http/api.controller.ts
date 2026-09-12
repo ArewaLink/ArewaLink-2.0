@@ -5,6 +5,7 @@ import { CommunitiesController } from '../modules/communities/communities.contro
 import { ConversationsController } from '../modules/conversations/conversations.controller.ts';
 import { HealthController } from '../modules/health/health.controller.ts';
 import { MessagesController } from '../modules/messages/messages.controller.ts';
+import { SearchController } from '../modules/search/search.controller.ts';
 import { UsersController } from '../modules/users/users.controller.ts';
 import { NotificationsController } from '../modules/notifications/notifications.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
@@ -18,6 +19,7 @@ export class ApiController {
   private readonly conversations = new ConversationsController();
   private readonly health = new HealthController();
   private readonly messages = new MessagesController();
+  private readonly searchController = new SearchController();
   private readonly users = new UsersController();
   private readonly notifications = new NotificationsController();
   private readonly redis = new RedisHealthService();
@@ -59,6 +61,12 @@ export class ApiController {
   @Post('conversations/:id/messages') sendMessage(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.messages.sendMessage(auth, id, body); }
 
   @Get('communities') discoverCommunities(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.communities.discover(auth, query); }
+  @Get('search') search(@Headers('authorization') auth: string | undefined, @Query('q') q: string = '', @Query('scope') scope?: string, @Query('limit') limit?: string, @Query('offset') offset?: string) {
+    return this.searchController.search(auth, q, scope as any, limit ? Number(limit) : undefined, offset ? Number(offset) : undefined);
+  }
+  @Get('search/recommendations') searchRecommendations(@Headers('authorization') auth: string | undefined, @Query() query: any) {
+    return this.searchController.getRecommendations(auth, query);
+  }
 
   @Get('notifications') listNotifications(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.notifications.getNotifications(auth, query); }
   @Get('notifications/unread-count') unreadCount(@Headers('authorization') auth: string | undefined) { return this.notifications.getUnreadCount(auth); }

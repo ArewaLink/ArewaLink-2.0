@@ -151,6 +151,10 @@ export class BrowserCommunitiesController {
 
 export class BrowserSearchController {
   search(auth: string | undefined, query: string, scope = 'all', limit = 20, offset = 0) { return request(`/api/v1/search?q=${encodeURIComponent(query)}&scope=${scope}&limit=${limit}&offset=${offset}`, auth); }
+  recommendations(auth: string | undefined, type = 'people', query = '', limit = 20, offset = 0) {
+    const q = query ? `&q=${encodeURIComponent(query)}` : '';
+    return request(`/api/v1/search/recommendations?type=${encodeURIComponent(type)}&limit=${limit}&offset=${offset}${q}`, auth);
+  }
 }
 
 export class BrowserConversationsModule {

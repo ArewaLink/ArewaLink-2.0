@@ -4,6 +4,8 @@ import {
     GlobalSearchQuery,
     GlobalSearchResponse,
     GlobalSearchScope,
+    RecommendationRequest,
+    RecommendationResponse,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { CryptoService } from '../auth/crypto.service.ts';
@@ -44,6 +46,46 @@ export class SearchController {
                 success: false,
                 statusCode: result.statusCode || 400,
                 error: { code: 'SEARCH_VALIDATION_ERROR', message: result.error || 'Search failed' },
+                meta: this.createMeta(),
+            };
+        }
+
+        return {
+            success: true,
+            statusCode: 200,
+            data: result.data,
+            meta: {
+                ...this.createMeta(),
+                pagination: {
+                    offset: result.data.offset,
+                    limit: result.data.limit,
+                    total: result.data.total,
+                    hasMore: result.data.hasMore,
+                },
+            },
+        };
+    }
+
+    async getRecommendations(
+        authHeader: string | undefined,
+        filters: RecommendationRequest = {}
+    ): Promise<ApiResponseEnvelope<RecommendationResponse> | ApiErrorEnvelope> {
+        const auth = AuthGuard.authenticate(authHeader);
+        if (!auth.authenticated || !auth.user) return auth.error!;
+
+        const request: RecommendationRequest = {
+            type: filters.type || 'people',
+            query: filters.query,
+            limit: filters.limit,
+            offset: filters.offset,
+        };
+
+        const result = this.searchService.getRecommendations(auth.user.userId, request);
+        if (!result.success || !result.data) {
+            return {
+                success: false,
+                statusCode: result.statusCode || 400,
+                error: { code: 'RECOMMENDATION_VALIDATION_ERROR', message: result.error || 'Recommendation generation failed' },
                 meta: this.createMeta(),
             };
         }
