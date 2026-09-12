@@ -99,9 +99,11 @@ export class BrowserMessagesController {
   sendMessage(auth: string | undefined, conversationId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages`, auth, json(body)); }
   editMessage(auth: string | undefined, conversationId: string, messageId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}`, auth, { ...json(body), method: 'PATCH' }); }
   reactToMessage(auth: string | undefined, conversationId: string, messageId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/reactions`, auth, json(body)); }
-  deleteMessage(auth: string | undefined, conversationId: string, messageId: string) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}`, auth, { method: 'DELETE' }); }
+  deleteMessage(auth: string | undefined, conversationId: string, messageId: string, body?: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}`, auth, body === undefined ? { method: 'DELETE' } : { ...json(body), method: 'DELETE' }); }
   pinMessage(auth: string | undefined, conversationId: string, messageId: string, pinned: boolean) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/pin`, auth, json({ pinned })); }
+  saveMessage(auth: string | undefined, conversationId: string, messageId: string) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/save`, auth, json({})); }
   unsaveMessage(auth: string | undefined, messageId: string) { return request(`/api/v1/messages/${messageId}/save`, auth, { method: 'DELETE' }); }
+  forwardMessage(auth: string | undefined, conversationId: string, messageId: string, body: unknown) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/forward`, auth, json(body)); }
   getMessageDetails(auth: string | undefined, conversationId: string, messageId: string) { return request(`/api/v1/conversations/${conversationId}/messages/${messageId}/details`, auth); }
 }
 
@@ -124,7 +126,7 @@ export class BrowserContactsController {
 
 export class BrowserMediaController {
   initUpload(auth: string | undefined, body: unknown) { return request('/api/v1/media/upload/init', auth, json(body)); }
-  uploadData(auth: string | undefined, attachmentId: string, file: Blob | File) { return request(`/api/v1/media/upload/${attachmentId}/data`, auth, { method: 'POST', body: file }); }
+  uploadData(auth: string | undefined, attachmentId: string, file: Blob | File, mimeType?: string) { return request(`/api/v1/media/upload/${attachmentId}/data`, auth, { method: 'POST', body: file, headers: mimeType ? { 'Content-Type': mimeType } : undefined }); }
   completeUpload(auth: string | undefined, attachmentId: string, body: unknown) { return request(`/api/v1/media/upload/${attachmentId}/complete`, auth, json(body)); }
   getAttachment(auth: string | undefined, attachmentId: string) { return request(`/api/v1/media/${attachmentId}`, auth); }
   downloadAttachment(auth: string | undefined, attachmentId: string) { return request(`/api/v1/media/${attachmentId}/download`, auth); }
@@ -161,13 +163,13 @@ class BrowserRealtimeService {
   static getInstance() { return new BrowserRealtimeService(); }
   on(event: string, listener: Listener) { if (!this.listeners.has(event)) this.listeners.set(event, new Set()); this.listeners.get(event)!.add(listener); }
   off(event: string, listener: Listener) { this.listeners.get(event)?.delete(listener); }
-  handleConnection() {}
-  handleDisconnect() {}
-  subscribeToConversationRoom() {}
-  unsubscribeFromConversationRoom() {}
-  sendTypingIndicator() {}
-  subscribeToChannelRoom() {}
-  unsubscribeFromChannelRoom() {}
+  handleConnection(..._args: unknown[]) {}
+  handleDisconnect(..._args: unknown[]) {}
+  subscribeToConversationRoom(..._args: unknown[]) {}
+  unsubscribeFromConversationRoom(..._args: unknown[]) {}
+  sendTypingIndicator(..._args: unknown[]) {}
+  subscribeToChannelRoom(..._args: unknown[]) {}
+  unsubscribeFromChannelRoom(..._args: unknown[]) {}
 }
 
 export { BrowserRealtimeService };

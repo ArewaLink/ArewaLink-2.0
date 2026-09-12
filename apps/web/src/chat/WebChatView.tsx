@@ -122,8 +122,9 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const startLiveLocation = () => {
     if (!selectedConversationId || !navigator.geolocation || !user?.userId) { setLocationError('Location permission is unavailable.'); return; }
     navigator.geolocation.getCurrentPosition((position) => {
-      const result = locationService.start(user.userId, { conversationId: selectedConversationId, durationMinutes: 30, initialLocation: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy } });
+      void locationService.start(user.userId, { conversationId: selectedConversationId, durationMinutes: 30, initialLocation: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy } }).then((result) => {
       if (result.success && result.session) { setLiveLocation(result.session); setLocationError(null); } else setLocationError(result.error || 'Unable to share location.');
+      });
     }, () => setLocationError('Location permission was denied.'));
   };
 

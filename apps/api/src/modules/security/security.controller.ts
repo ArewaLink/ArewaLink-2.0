@@ -1,4 +1,5 @@
-import { ApiErrorEnvelope, ApiResponseEnvelope, DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, RecoveryStartResult, SecurityEvent } from '../../../../../packages/shared-types/src/index.ts';
+import { ApiErrorEnvelope, ApiResponseEnvelope } from '../../../../../packages/shared-types/src/index.ts';
+import { DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, RecoveryStartResult, SecurityEvent } from '../../../../../packages/shared-types/src/security.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { SecurityService } from './security.service.ts';
 

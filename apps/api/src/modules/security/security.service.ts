@@ -1,13 +1,12 @@
 import {
-  ApiErrorEnvelope,
-  ApiResponseEnvelope,
   DeviceSecurityRecord,
   DeviceTrustState,
   RecoveryRequest,
   RecoveryStartResult,
   SecurityEvent,
   SecurityEventType,
-} from '../../../../../packages/shared-types/src/index.ts';
+} from '../../../../../packages/shared-types/src/security.ts';
+import { ApiErrorEnvelope, ApiResponseEnvelope } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthStore } from '../auth/auth.store.ts';
 import { CryptoService } from '../auth/crypto.service.ts';
 import { InMemorySecurityRepository, SecurityRepository } from './security.repository.ts';

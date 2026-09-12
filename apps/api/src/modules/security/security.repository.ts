@@ -1,4 +1,4 @@
-import { DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, RecoveryState, SecurityEvent, SecurityEventType } from '../../../../../packages/shared-types/src/index.ts';
+import { DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, RecoveryState, SecurityEvent, SecurityEventType } from '../../../../../packages/shared-types/src/security.ts';
 
 export interface SecurityRepository {
   upsertDevice(record: DeviceSecurityRecord): Promise<DeviceSecurityRecord>;

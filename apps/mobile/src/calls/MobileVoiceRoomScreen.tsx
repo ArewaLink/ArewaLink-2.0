@@ -17,22 +17,26 @@ export const MobileVoiceRoomScreen: React.FC<MobileVoiceRoomScreenProps> = ({ cu
   const deviceId = `mobile-room-${currentUserId}`;
 
   useEffect(() => {
-    const created = calls.createVoiceRoom(currentUserId, { conversationId, type: 'voice', title: 'Group voice room' });
-    if (!created.success || !created.room) { setError(created.error || 'Unable to create room'); return; }
-    const joined = calls.joinVoiceRoom(currentUserId, created.room.id, { deviceId });
-    if (!joined.success || !joined.room) { setError(joined.error || 'Unable to join room'); return; }
-    setRoom(joined.room);
-    return () => { calls.leaveVoiceRoom(currentUserId, created.room!.id, deviceId); };
+    let createdRoomId: string | undefined;
+    void (async () => {
+      const created = await calls.createVoiceRoom(currentUserId, { conversationId, type: 'voice', title: 'Group voice room' });
+      if (!created.success || !created.data) { setError(created.error || 'Unable to create room'); return; }
+      createdRoomId = created.data.id;
+      const joined = await calls.joinVoiceRoom(currentUserId, created.data.id, { deviceId });
+      if (!joined.success || !joined.data) { setError(joined.error || 'Unable to join room'); return; }
+      setRoom(joined.data);
+    })();
+    return () => { if (createdRoomId) void calls.leaveVoiceRoom(currentUserId, createdRoomId); };
   }, [conversationId, currentUserId]);
 
-  const toggleMute = () => {
+  const toggleMute = async () => {
     if (!room) return;
-    const result = calls.updateVoiceRoomMedia(currentUserId, { roomId: room.id, isMuted: !muted, isVideoOff: true });
-    if (result.success) { setMuted(!muted); setRoom(calls.getVoiceRoom(room.id, currentUserId).room || room); }
+    const result = await calls.updateVoiceRoomMedia(currentUserId, room.id, { isMuted: !muted, isVideoOff: true });
+    if (result.success) { setMuted(!muted); const updated = await calls.getVoiceRoom(currentUserId, room.id); setRoom(updated.data || room); }
   };
 
-  const leave = () => { if (room) calls.leaveVoiceRoom(currentUserId, room.id, deviceId); onClose(); };
-  const end = () => { if (room) calls.endVoiceRoom(currentUserId, room.id); onClose(); };
+  const leave = () => { if (room) void calls.leaveVoiceRoom(currentUserId, room.id); onClose(); };
+  const end = () => { if (room) void calls.endVoiceRoom(currentUserId, room.id); onClose(); };
 
   return <div className="absolute inset-0 z-50 bg-[#0A0E0C] p-5 text-white">
     <div className="flex items-center justify-between border-b border-[#24322B] pb-3"><div><h2 className="text-sm font-bold">Group Voice Room</h2><p className="text-[10px] text-[#9AAFA5]">Server-authoritative participant state</p></div><button onClick={leave} aria-label="Close room"><X className="h-5 w-5 text-[#9AAFA5]" /></button></div>

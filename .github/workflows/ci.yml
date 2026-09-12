@@ -1,0 +1,52 @@
+name: ArewaLink CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arewalink-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate, regress, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      APP_ENV: test
+      API_PREFIX: /api/v1
+      API_PORT: 4000
+      APP_PORT: 3000
+      SEARCH_REPOSITORY: memory
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and static validation
+        run: npm run lint
+
+      - name: Run full regression
+        run: npx tsx tests/foundation/run-tests.ts
+
+      - name: Run Step 62 certification
+        run: npx tsx tests/e2e/step62-automated-testing-e2e-regression.test.ts
+
+      - name: Build production bundle
+        run: npm run build
