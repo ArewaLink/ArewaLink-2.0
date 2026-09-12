@@ -145,6 +145,17 @@ export class BrowserNotificationsService {
   async notifyConnectionRequest() { return undefined; }
 }
 
+export class BrowserCommunicationsService {
+  requestOtp(auth: string | undefined, body: { purpose: string; channel: 'email' | 'sms'; destination: string; idempotencyKey?: string }) {
+    return request('/api/v1/communications/otp/request', auth, json(body));
+  }
+  verifyOtp(auth: string | undefined, body: { challengeId: string; code: string }) {
+    return request('/api/v1/communications/otp/verify', auth, json(body));
+  }
+  history(auth: string | undefined) { return request('/api/v1/communications/history', auth); }
+  providerStatus(auth: string | undefined, channel: 'email' | 'sms') { return request(`/api/v1/communications/providers/${channel}`, auth); }
+}
+
 export class BrowserChannelsController {
   list(auth: string | undefined, query: { limit?: number; offset?: number }) { return request(`/api/v1/channels?limit=${query.limit || 20}&offset=${query.offset || 0}`, auth); }
   subscribe(auth: string | undefined, channelId: string) { return request(`/api/v1/channels/${channelId}/subscribe`, auth, json({})); }

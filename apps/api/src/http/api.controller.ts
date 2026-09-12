@@ -8,6 +8,7 @@ import { MessagesController } from '../modules/messages/messages.controller.ts';
 import { SearchController } from '../modules/search/search.controller.ts';
 import { UsersController } from '../modules/users/users.controller.ts';
 import { NotificationsController } from '../modules/notifications/notifications.controller.ts';
+import { CommunicationsController } from '../modules/communications/communications.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -22,6 +23,7 @@ export class ApiController {
   private readonly searchController = new SearchController();
   private readonly users = new UsersController();
   private readonly notifications = new NotificationsController();
+  private readonly communications = new CommunicationsController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -77,6 +79,11 @@ export class ApiController {
   @Post('notifications/read-all') markAllNotificationsRead(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.notifications.markAllAsRead(auth, body); }
   @Delete('notifications/:id') deleteNotification(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.notifications.deleteNotification(auth, id); }
   @Post('notifications/eligibility') evaluateNotificationEligibility(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.notifications.evaluateEligibility(auth, body); }
+
+  @Post('communications/otp/request') requestCommunicationOtp(@Headers('authorization') auth: string | undefined, @Body() body: any, @Req() request: any) { return this.communications.requestOtp(auth, body, request); }
+  @Post('communications/otp/verify') verifyCommunicationOtp(@Headers('authorization') auth: string | undefined, @Body() body: any, @Req() request: any) { return this.communications.verifyOtp(auth, body, request); }
+  @Get('communications/history') communicationHistory(@Headers('authorization') auth: string | undefined) { return this.communications.history(auth); }
+  @Get('communications/providers/:channel') communicationProvider(@Headers('authorization') auth: string | undefined, @Param('channel') channel: 'email' | 'sms') { return this.communications.provider(auth, channel); }
 
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }
