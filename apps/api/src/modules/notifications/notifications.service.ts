@@ -8,6 +8,7 @@ import {
   NotificationPriority,
   NotificationPreferences,
   DeviceToken,
+  NotificationDeliveryStatus,
   RegisterDeviceTokenDTO,
   UpdateNotificationPreferencesDTO,
   GetNotificationsQueryDTO,
@@ -281,9 +282,11 @@ export class NotificationsService {
     suppressedPush: boolean;
     suppressedInApp: boolean;
     suppressedByPreferences: boolean;
+    providerResults?: Array<{ provider: string; state: string; statusCode?: number; reason?: string; deliveredAt?: string }>;
   }> {
     const creationResult = this.store.createNotification(params);
     const { notification, suppressedPush, suppressedInApp, suppressedByPreferences } = creationResult;
+    notification.deliveryStatus = NotificationDeliveryStatus.PENDING;
 
     if (!suppressedByPreferences) {
       const unreadCount = this.store.getUnreadNotificationCount(params.recipientId);
@@ -303,8 +306,30 @@ export class NotificationsService {
       if (!suppressedPush) {
         const activeTokens = this.store.getUserActiveDeviceTokens(params.recipientId);
         if (activeTokens.length > 0) {
-          await this.pushDelivery.deliverPushNotification(activeTokens, notification);
+          const deliveryResult = await this.pushDelivery.deliverPushNotification(activeTokens, notification);
+          notification.deliveryStatus = deliveryResult.failedTokenIds.length === activeTokens.length
+            ? NotificationDeliveryStatus.UNAVAILABLE
+            : deliveryResult.successfulTokenIds.length > 0
+              ? NotificationDeliveryStatus.DELIVERED
+              : NotificationDeliveryStatus.SKIPPED;
+          notification.metadata = {
+            ...notification.metadata,
+            provider: deliveryResult.providerResults[0]?.provider ?? 'unavailable',
+            deliveryStatus: notification.deliveryStatus,
+          };
+          (creationResult as any).providerResults = deliveryResult.providerResults;
+        } else {
+          notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
+          notification.metadata = {
+            ...notification.metadata,
+            provider: 'none',
+            deliveryStatus: NotificationDeliveryStatus.SKIPPED,
+          };
         }
+      }
+
+      if (suppressedPush) {
+        notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
       }
     }
 

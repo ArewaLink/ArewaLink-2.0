@@ -54,6 +54,15 @@ export enum NotificationFrequency {
   DIGEST = 'digest',
 }
 
+export enum NotificationDeliveryStatus {
+  PENDING = 'pending',
+  PROCESSING = 'processing',
+  DELIVERED = 'delivered',
+  FAILED = 'failed',
+  SKIPPED = 'skipped',
+  UNAVAILABLE = 'unavailable',
+}
+
 export interface NotificationMetadata {
   conversationId?: string;
   messageId?: string;
@@ -67,6 +76,10 @@ export interface NotificationMetadata {
   ipAddress?: string;
   location?: string;
   deepLink?: string;
+  route?: string;
+  routeParams?: Record<string, string>;
+  idempotencyKey?: string;
+  provider?: string;
   [key: string]: any;
 }
 
@@ -88,6 +101,7 @@ export interface Notification {
   readAt?: string;
   createdAt: string;
   expiresAt?: string;
+  deliveryStatus?: NotificationDeliveryStatus;
 }
 
 export interface NotificationPreferences {
