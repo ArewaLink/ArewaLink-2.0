@@ -156,6 +156,15 @@ export class BrowserCommunicationsService {
   providerStatus(auth: string | undefined, channel: 'email' | 'sms') { return request(`/api/v1/communications/providers/${channel}`, auth); }
 }
 
+export class BrowserPaymentsService {
+  initialize(auth: string | undefined, body: { amountMinor: string | number; currency?: string; purpose: string; provider: string; idempotencyKey: string; walletId?: string; metadata?: Record<string, unknown> }) { return request('/api/v1/payments/intents', auth, json(body)); }
+  get(auth: string | undefined, transactionId: string) { return request(`/api/v1/payments/${transactionId}`, auth); }
+  verify(auth: string | undefined, transactionId: string) { return request(`/api/v1/payments/${transactionId}/verify`, auth, json({})); }
+  refund(auth: string | undefined, transactionId: string, body: { amountMinor: string | number; idempotencyKey: string; reason?: string }) { return request(`/api/v1/payments/${transactionId}/refunds`, auth, json(body)); }
+  reconcile(auth: string | undefined, transactionId: string, body: { observedAmountMinor: string | number; providerReference?: string }) { return request(`/api/v1/payments/${transactionId}/reconcile`, auth, json(body)); }
+  audit(auth: string | undefined, transactionId: string) { return request(`/api/v1/payments/${transactionId}/audit`, auth); }
+}
+
 export class BrowserChannelsController {
   list(auth: string | undefined, query: { limit?: number; offset?: number }) { return request(`/api/v1/channels?limit=${query.limit || 20}&offset=${query.offset || 0}`, auth); }
   subscribe(auth: string | undefined, channelId: string) { return request(`/api/v1/channels/${channelId}/subscribe`, auth, json({})); }

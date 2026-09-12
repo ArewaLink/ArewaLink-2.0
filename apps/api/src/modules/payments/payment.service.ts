@@ -36,9 +36,28 @@ export class PaymentService {
     return transaction;
   }
 
+  async getTransactionByReference(transactionReference: string): Promise<FinancialTransaction> {
+    const transaction = await this.repository.getTransactionByReference(transactionReference);
+    if (!transaction) throw new Error('TRANSACTION_NOT_FOUND');
+    return transaction;
+  }
+
   async listTransactions(userId: string): Promise<FinancialTransaction[]> {
     this.assertAccountAccess(userId);
     return this.repository.listTransactions(userId);
+  }
+
+  async setProviderReference(userId: string, transactionId: string, providerReference: string): Promise<FinancialTransaction> {
+    this.assertAccountAccess(userId);
+    return this.repository.setProviderReference(userId, transactionId, providerReference);
+  }
+
+  async applyVerifiedStatus(userId: string, transactionId: string, status: FinancialTransactionStatus, failureCode?: string, failureReason?: string): Promise<FinancialTransaction> {
+    this.assertAccountAccess(userId);
+    const current = await this.getTransaction(userId, transactionId);
+    if (!transitions[current.status].includes(status)) throw new Error('INVALID_TRANSACTION_TRANSITION');
+    if (status === 'successful' && current.walletId) return (await this.repository.settleWalletTransaction(userId, transactionId)).transaction;
+    return this.repository.transitionTransaction(userId, transactionId, status, failureCode, failureReason);
   }
 
   async transitionTransaction(userId: string, transactionId: string, status: FinancialTransactionStatus, failureCode?: string, failureReason?: string): Promise<FinancialTransaction> {

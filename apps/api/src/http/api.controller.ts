@@ -9,6 +9,7 @@ import { SearchController } from '../modules/search/search.controller.ts';
 import { UsersController } from '../modules/users/users.controller.ts';
 import { NotificationsController } from '../modules/notifications/notifications.controller.ts';
 import { CommunicationsController } from '../modules/communications/communications.controller.ts';
+import { PaymentController } from '../modules/payments/payment.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -24,6 +25,7 @@ export class ApiController {
   private readonly users = new UsersController();
   private readonly notifications = new NotificationsController();
   private readonly communications = new CommunicationsController();
+  private readonly payments = new PaymentController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -84,6 +86,14 @@ export class ApiController {
   @Post('communications/otp/verify') verifyCommunicationOtp(@Headers('authorization') auth: string | undefined, @Body() body: any, @Req() request: any) { return this.communications.verifyOtp(auth, body, request); }
   @Get('communications/history') communicationHistory(@Headers('authorization') auth: string | undefined) { return this.communications.history(auth); }
   @Get('communications/providers/:channel') communicationProvider(@Headers('authorization') auth: string | undefined, @Param('channel') channel: 'email' | 'sms') { return this.communications.provider(auth, channel); }
+
+  @Post('payments/intents') initializePayment(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.payments.initializePayment(auth || '', body); }
+  @Get('payments/:id') getPayment(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.payments.getTransaction(auth || '', id); }
+  @Post('payments/:id/verify') verifyPayment(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.payments.verifyPayment(auth || '', id); }
+  @Post('payments/:id/refunds') refundPayment(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.payments.requestRefund(auth || '', id, body); }
+  @Post('payments/:id/reconcile') reconcilePayment(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.payments.reconcile(auth || '', id, body); }
+  @Get('payments/:id/audit') paymentAudit(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.payments.audit(auth || '', id); }
+  @Post('payments/webhooks/:provider') paymentWebhook(@Param('provider') provider: string, @Headers('x-payment-signature') signature: string | undefined, @Body() body: Record<string, unknown>) { return this.payments.processStep51Webhook(provider, signature, body); }
 
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }

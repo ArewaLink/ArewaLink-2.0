@@ -16,6 +16,7 @@ export interface PaymentRepository {
   transitionTransaction(userId: string, transactionId: string, status: FinancialTransactionStatus, failureCode?: string, failureReason?: string): Promise<FinancialTransaction>;
   settleWalletTransaction(userId: string, transactionId: string): Promise<{ transaction: FinancialTransaction; wallet: Wallet }>;
   processWebhook(providerName: string, event: Omit<PaymentWebhookEvent, 'id' | 'providerName' | 'status' | 'processingAttempts' | 'receivedAt' | 'updatedAt'>, status: FinancialTransactionStatus, failureCode?: string, failureReason?: string): Promise<PaymentWebhookEvent>;
+  setProviderReference(userId: string, transactionId: string, providerReference: string): Promise<FinancialTransaction>;
 }
 
 function toBigInt(value: bigint | number | string, field: string): bigint {
@@ -140,6 +141,17 @@ export class PostgresPaymentRepository implements PaymentRepository {
   async getTransactionByReference(transactionReference: string): Promise<FinancialTransaction | undefined> {
     const result = await this.pool.query('SELECT * FROM financial_transactions WHERE transaction_reference = $1', [transactionReference]);
     return result.rows[0] ? parseTransaction(result.rows[0]) : undefined;
+  }
+
+  async setProviderReference(userId: string, transactionId: string, providerReference: string): Promise<FinancialTransaction> {
+    const value = providerReference.trim();
+    if (!value) throw new Error('INVALID_PROVIDER_REFERENCE');
+    const result = await this.pool.query(
+      `UPDATE financial_transactions SET provider_reference = $1, status = CASE WHEN status = 'pending' THEN 'processing'::financial_transaction_status ELSE status END, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND user_id = $3 RETURNING *`,
+      [value, transactionId, userId],
+    );
+    if (!result.rows[0]) throw new Error('TRANSACTION_NOT_FOUND');
+    return parseTransaction(result.rows[0]);
   }
 
   async listTransactions(userId: string): Promise<FinancialTransaction[]> {
