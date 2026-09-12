@@ -11,6 +11,7 @@ import { NotificationsController } from '../modules/notifications/notifications.
 import { CommunicationsController } from '../modules/communications/communications.controller.ts';
 import { PaymentController } from '../modules/payments/payment.controller.ts';
 import { FraudController } from '../modules/fraud/fraud.controller.ts';
+import { LocalizationController } from '../modules/localization/localization.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -28,6 +29,7 @@ export class ApiController {
   private readonly communications = new CommunicationsController();
   private readonly payments = new PaymentController();
   private readonly fraud = new FraudController();
+  private readonly localization = new LocalizationController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -102,6 +104,10 @@ export class ApiController {
   @Get('fraud/evaluations/:id') fraudEvaluation(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.fraud.get(auth, id); }
   @Get('fraud/events') fraudEvents(@Headers('authorization') auth: string | undefined, @Query('transactionId') transactionId?: string) { return this.fraud.events(auth, transactionId); }
   @Patch('fraud/evaluations/:id/review') reviewFraud(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.fraud.review(auth, id, body); }
+
+  @Get('localization/languages') localizationLanguages() { return this.localization.listLanguages(); }
+  @Get('preferences/language') getLanguagePreference(@Headers('authorization') auth: string | undefined) { return this.localization.getLanguage(auth); }
+  @Patch('preferences/language') updateLanguagePreference(@Headers('authorization') auth: string | undefined, @Body() body: { language?: string }) { return this.localization.updateLanguage(auth, body.language); }
 
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }

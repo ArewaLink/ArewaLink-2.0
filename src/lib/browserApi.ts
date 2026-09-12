@@ -165,6 +165,21 @@ export class BrowserPaymentsService {
   audit(auth: string | undefined, transactionId: string) { return request(`/api/v1/payments/${transactionId}/audit`, auth); }
 }
 
+export class BrowserLocalizationService {
+  private readonly localStorageKey = 'arewalink_language';
+  listLanguages() { return request('/api/v1/localization/languages'); }
+  getLanguage(auth?: string) { return request('/api/v1/preferences/language', auth); }
+  async updateLanguage(auth: string | undefined, language: 'en' | 'ha') {
+    const result = await request('/api/v1/preferences/language', auth, { ...json({ language }), method: 'PATCH' });
+    try { localStorage.setItem(this.localStorageKey, language); } catch { /* local preference is best effort */ }
+    return result;
+  }
+  getLocalLanguage(): 'en' | 'ha' {
+    try { return localStorage.getItem(this.localStorageKey) === 'ha' ? 'ha' : 'en'; } catch { return 'en'; }
+  }
+  setLocalLanguage(language: 'en' | 'ha') { try { localStorage.setItem(this.localStorageKey, language); } catch { /* best effort */ } }
+}
+
 export class BrowserChannelsController {
   list(auth: string | undefined, query: { limit?: number; offset?: number }) { return request(`/api/v1/channels?limit=${query.limit || 20}&offset=${query.offset || 0}`, auth); }
   subscribe(auth: string | undefined, channelId: string) { return request(`/api/v1/channels/${channelId}/subscribe`, auth, json({})); }
