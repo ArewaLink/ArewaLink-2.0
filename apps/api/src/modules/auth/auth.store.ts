@@ -3352,6 +3352,61 @@ export class AuthStore {
   // Step 08: Media Messaging & Attachments Pipeline
   // ============================================================================
 
+  private buildAttachmentDeliveryDescriptor(attachment: Attachment): Attachment['deliveryDescriptor'] {
+    const downloadUrl = attachment.deliveryUrl || attachment.secureUrl;
+    const expiresAt = Date.now() + 60 * 60 * 1000;
+    const streamUrl = `/api/v1/media/stream?key=${encodeURIComponent(attachment.storageKey)}&expires=${expiresAt}&signature=${CryptoService.sha256(`${attachment.storageKey}:${expiresAt}:${process.env.JWT_SECRET || 'arewalink_secret'}`)}`;
+    const variants: NonNullable<Attachment['deliveryDescriptor']>['variants'] = [
+      {
+        role: 'original',
+        storageKey: attachment.storageKey,
+        url: downloadUrl,
+        mimeType: attachment.mimeType,
+        width: attachment.width ?? null,
+        height: attachment.height ?? null,
+        sizeBytes: attachment.fileSizeBytes || null,
+      },
+    ];
+
+    if (attachment.thumbnailStorageKey || attachment.thumbnailUrl) {
+      variants.push({
+        role: 'thumbnail',
+        storageKey: attachment.thumbnailStorageKey || attachment.storageKey,
+        url: attachment.thumbnailUrl || downloadUrl,
+        mimeType: attachment.mimeType,
+        width: attachment.width ?? null,
+        height: attachment.height ?? null,
+        sizeBytes: null,
+      });
+    }
+
+    if (
+      attachment.processedAt !== undefined && attachment.processedAt !== null ||
+      typeof attachment.optimizedFileSizeBytes === 'number' ||
+      typeof attachment.compressionRatio === 'number'
+    ) {
+      variants.push({
+        role: 'optimized',
+        storageKey: attachment.storageKey,
+        url: downloadUrl,
+        mimeType: attachment.mimeType,
+        width: attachment.width ?? null,
+        height: attachment.height ?? null,
+        sizeBytes: attachment.optimizedFileSizeBytes ?? attachment.fileSizeBytes ?? null,
+        compressionRatio: attachment.compressionRatio ?? null,
+      });
+    }
+
+    return {
+      provider: attachment.storageDriver,
+      downloadUrl,
+      streamUrl,
+      variants,
+      requiresSignedUrl: true,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
   /**
    * Initializes a media upload request with server-side validation and storage scoping
    */
@@ -3426,13 +3481,17 @@ export class AuthStore {
       storageKey,
       storageDriver: storageService.getProvider().driver,
       uploadStatus: AttachmentStatus.INITIALIZING,
-      processingStatus: 'completed',
+      processingStatus: 'pending',
       checksumSha256: dto.checksumSha256 || null,
       secureUrl,
+      deliveryUrl: secureUrl,
+      cdnUrl: secureUrl,
+      deliveryDescriptor: null,
       createdAt: now,
       updatedAt: now,
     };
 
+    attachment.deliveryDescriptor = this.buildAttachmentDeliveryDescriptor(attachment);
     this.attachments.set(attachmentId, attachment);
 
     return {
@@ -3523,8 +3582,20 @@ export class AuthStore {
     if (dto.height !== undefined) attachment.height = dto.height;
     if (dto.durationSeconds !== undefined) attachment.durationSeconds = dto.durationSeconds;
     if (dto.checksumSha256) attachment.checksumSha256 = dto.checksumSha256;
+    if (dto.thumbnailUrl !== undefined) attachment.thumbnailUrl = dto.thumbnailUrl;
+    if (dto.thumbnailStorageKey !== undefined) attachment.thumbnailStorageKey = dto.thumbnailStorageKey;
+    if (dto.processingStatus !== undefined) attachment.processingStatus = dto.processingStatus;
+    if (dto.optimizedFileSizeBytes !== undefined) attachment.optimizedFileSizeBytes = dto.optimizedFileSizeBytes;
+    if (dto.compressionRatio !== undefined) attachment.compressionRatio = dto.compressionRatio;
+    if (dto.processingNotes !== undefined) attachment.processingNotes = dto.processingNotes;
+    if (dto.deliveryUrl !== undefined) {
+      attachment.deliveryUrl = dto.deliveryUrl;
+      attachment.cdnUrl = dto.deliveryUrl;
+    }
 
     attachment.uploadStatus = AttachmentStatus.READY;
+    attachment.processedAt = now;
+    attachment.deliveryDescriptor = this.buildAttachmentDeliveryDescriptor(attachment);
     attachment.updatedAt = now;
 
     return {

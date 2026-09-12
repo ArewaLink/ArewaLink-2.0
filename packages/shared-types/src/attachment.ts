@@ -1,4 +1,7 @@
 import { AttachmentStatus, MediaCategory } from './enums.ts';
+import type { MediaVariant, MediaDeliveryDescriptor } from './media.ts';
+
+export type { MediaVariant, MediaDeliveryDescriptor } from './media.ts';
 
 export interface Attachment {
   id: string;
@@ -22,6 +25,13 @@ export interface Attachment {
   thumbnailStorageKey?: string | null;
   checksumSha256?: string | null;
   secureUrl: string;
+  deliveryUrl?: string | null;
+  cdnUrl?: string | null;
+  deliveryDescriptor?: MediaDeliveryDescriptor | null;
+  processedAt?: string | null;
+  optimizedFileSizeBytes?: number | null;
+  compressionRatio?: number | null;
+  processingNotes?: string[] | null;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;
@@ -51,4 +61,11 @@ export interface CompleteUploadDTO {
   height?: number;
   durationSeconds?: number;
   checksumSha256?: string;
+  thumbnailUrl?: string;
+  thumbnailStorageKey?: string;
+  processingStatus?: string;
+  optimizedFileSizeBytes?: number;
+  compressionRatio?: number;
+  processingNotes?: string[];
+  deliveryUrl?: string;
 }

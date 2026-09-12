@@ -82,6 +82,13 @@ export class BrowserContactsController {
 export class BrowserMediaController {
   initUpload(auth: string | undefined, body: unknown) { return request('/api/v1/media/upload/init', auth, json(body)); }
   uploadData(auth: string | undefined, attachmentId: string, file: Blob | File) { return request(`/api/v1/media/upload/${attachmentId}/data`, auth, { method: 'POST', body: file }); }
+  completeUpload(auth: string | undefined, attachmentId: string, body: unknown) { return request(`/api/v1/media/upload/${attachmentId}/complete`, auth, json(body)); }
+  getAttachment(auth: string | undefined, attachmentId: string) { return request(`/api/v1/media/${attachmentId}`, auth); }
+  downloadAttachment(auth: string | undefined, attachmentId: string) { return request(`/api/v1/media/${attachmentId}/download`, auth); }
+  getConversationMedia(auth: string | undefined, conversationId: string, category?: string) {
+    const query = category ? `?category=${encodeURIComponent(category)}` : '';
+    return request(`/api/v1/conversations/${conversationId}/media${query}`, auth);
+  }
 }
 
 export class BrowserCallsService {
