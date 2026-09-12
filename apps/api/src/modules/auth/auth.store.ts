@@ -58,6 +58,7 @@ import {
   NotificationCategory,
   NotificationPriority,
   NotificationPreferences,
+  NotificationFrequency,
   DeviceToken,
   RegisterDeviceTokenDTO,
   UpdateNotificationPreferencesDTO,
@@ -591,6 +592,13 @@ export class AuthStore {
         quietHoursStart: '22:00',
         quietHoursEnd: '07:00',
         quietHoursTimezone: 'Africa/Lagos',
+        frequency: NotificationFrequency.IMMEDIATE,
+        deliveryChannels: {
+          in_app: true,
+          push: true,
+          email: false,
+          sms: false,
+        },
         updatedAt: now,
       });
     }
@@ -4425,6 +4433,13 @@ export class AuthStore {
         quietHoursStart: '22:00',
         quietHoursEnd: '07:00',
         quietHoursTimezone: 'Africa/Lagos',
+        frequency: NotificationFrequency.IMMEDIATE,
+        deliveryChannels: {
+          in_app: true,
+          push: true,
+          email: false,
+          sms: false,
+        },
         updatedAt: new Date().toISOString(),
       };
       this.notificationPreferences.set(userId, prefs);
@@ -4456,6 +4471,18 @@ export class AuthStore {
       ...(updates.quietHoursStart && { quietHoursStart: updates.quietHoursStart }),
       ...(updates.quietHoursEnd && { quietHoursEnd: updates.quietHoursEnd }),
       ...(updates.quietHoursTimezone && { quietHoursTimezone: updates.quietHoursTimezone }),
+      ...(updates.frequency && { frequency: updates.frequency }),
+      ...(updates.deliveryChannels && {
+        deliveryChannels: {
+          ...(current.deliveryChannels ?? {
+            in_app: true,
+            push: true,
+            email: false,
+            sms: false,
+          }),
+          ...updates.deliveryChannels,
+        },
+      }),
       updatedAt: new Date().toISOString(),
     };
     this.notificationPreferences.set(userId, updated);
@@ -4472,21 +4499,32 @@ export class AuthStore {
     }
 
     const now = targetDate || new Date();
-    // Parse start and end time (e.g., "22:00" and "07:00")
+    const timeZone = prefs.quietHoursTimezone || 'UTC';
+
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    const parts = formatter.formatToParts(now);
+    const currentHour = Number.parseInt(parts.find((part) => part.type === 'hour')?.value ?? '0', 10);
+    const currentMinute = Number.parseInt(parts.find((part) => part.type === 'minute')?.value ?? '0', 10);
+
+    const currentMinutes = currentHour * 60 + currentMinute;
+
     const [startH, startM] = prefs.quietHoursStart.split(':').map((n) => parseInt(n, 10) || 0);
     const [endH, endM] = prefs.quietHoursEnd.split(':').map((n) => parseInt(n, 10) || 0);
 
-    const currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
     const startMinutes = startH * 60 + startM;
     const endMinutes = endH * 60 + endM;
 
-    if (startMinutes <= endMinutes) {
-      // Normal daytime or same-day window (e.g., 09:00 to 17:00)
-      return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
-    } else {
-      // Overnight window spanning midnight (e.g., 22:00 to 07:00)
-      return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+    if (startMinutes < endMinutes) {
+      return currentMinutes >= startMinutes && currentMinutes < endMinutes;
     }
+
+    return currentMinutes >= startMinutes || currentMinutes < endMinutes;
   }
 
   /**
@@ -4502,7 +4540,7 @@ export class AuthStore {
     body: string;
     metadata?: Record<string, any>;
     targetEntityReference?: {
-      entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call';
+      entityType: 'conversation' | 'user' | 'group' | 'security' | 'system' | 'call' | 'status';
       entityId: string;
     };
     expiresAt?: string;

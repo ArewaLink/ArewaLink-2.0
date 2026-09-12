@@ -41,6 +41,19 @@ export enum NotificationPriority {
   LOW = 'low',
 }
 
+export enum NotificationChannel {
+  IN_APP = 'in_app',
+  PUSH = 'push',
+  EMAIL = 'email',
+  SMS = 'sms',
+}
+
+export enum NotificationFrequency {
+  IMMEDIATE = 'immediate',
+  REDUCED = 'reduced',
+  DIGEST = 'digest',
+}
+
 export interface NotificationMetadata {
   conversationId?: string;
   messageId?: string;
@@ -93,6 +106,8 @@ export interface NotificationPreferences {
   quietHoursStart: string; // "22:00"
   quietHoursEnd: string; // "07:00"
   quietHoursTimezone: string; // e.g. "Africa/Lagos" or "UTC"
+  frequency?: NotificationFrequency;
+  deliveryChannels?: Partial<Record<NotificationChannel, boolean>>;
   updatedAt: string;
 }
 
@@ -127,6 +142,8 @@ export interface UpdateNotificationPreferencesDTO {
   quietHoursStart?: string;
   quietHoursEnd?: string;
   quietHoursTimezone?: string;
+  frequency?: NotificationFrequency;
+  deliveryChannels?: Partial<Record<NotificationChannel, boolean>>;
 }
 
 export interface GetNotificationsQueryDTO {
@@ -147,4 +164,28 @@ export interface MarkNotificationsReadDTO {
   notificationIds?: string[];
   all?: boolean;
   category?: NotificationCategory;
+}
+
+export interface NotificationCategoryDefinition {
+  value: NotificationCategory;
+  label: string;
+  description: string;
+  supportedChannels?: NotificationChannel[];
+}
+
+export interface NotificationEligibilityRequest {
+  category?: NotificationCategory;
+  type?: NotificationType;
+  priority?: NotificationPriority;
+  channel?: NotificationChannel;
+  userId?: string;
+}
+
+export interface NotificationEligibilityResult {
+  eligible: boolean;
+  reason?: string;
+  quietHoursActive: boolean;
+  suppressedByPreferences: boolean;
+  categoryEnabled: boolean;
+  channelAllowed: boolean;
 }

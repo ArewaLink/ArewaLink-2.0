@@ -12,6 +12,10 @@ import {
   UpdateNotificationPreferencesDTO,
   GetNotificationsQueryDTO,
   PaginatedNotificationsResult,
+  NotificationChannel,
+  NotificationFrequency,
+  NotificationEligibilityRequest,
+  NotificationEligibilityResult,
 } from '../../../../../packages/shared-types/src/index.ts';
 
 export interface DispatchNotificationDTO {
@@ -165,6 +169,81 @@ export class NotificationsService {
   }
 
   /**
+   * Evaluates notification eligibility for the authenticated user.
+   * This is the rule-based intelligence boundary for Step 46.
+   */
+  public evaluateNotificationEligibility(
+    request: NotificationEligibilityRequest
+  ): NotificationEligibilityResult {
+    if (!request.userId) {
+      return {
+        eligible: false,
+        reason: 'USER_NOT_AUTHENTICATED',
+        quietHoursActive: false,
+        suppressedByPreferences: true,
+        categoryEnabled: false,
+        channelAllowed: false,
+      };
+    }
+
+    const prefs = this.getPreferences(request.userId);
+    const category = request.category ?? NotificationCategory.ALL;
+    const categoryEnabled = this.isCategoryEnabled(prefs, category);
+    const channel = request.channel ?? NotificationChannel.IN_APP;
+    const channelAllowed = this.isChannelAllowed(prefs, channel);
+    const quietHoursActive = this.isQuietHoursActive(prefs);
+
+    const isCriticalSecurity = category === NotificationCategory.SECURITY || request.priority === NotificationPriority.CRITICAL;
+    const channelSuppressesQuietHours = channel !== NotificationChannel.IN_APP && quietHoursActive && !isCriticalSecurity;
+
+    const eligible = categoryEnabled && channelAllowed && !channelSuppressesQuietHours;
+
+    return {
+      eligible,
+      reason: eligible
+        ? undefined
+        : channelSuppressesQuietHours
+          ? 'QUIET_HOURS_ACTIVE'
+          : !categoryEnabled
+            ? 'CATEGORY_DISABLED'
+            : 'CHANNEL_DISABLED',
+      quietHoursActive,
+      suppressedByPreferences: !categoryEnabled || !channelAllowed,
+      categoryEnabled,
+      channelAllowed,
+    };
+  }
+
+  private isCategoryEnabled(prefs: NotificationPreferences, category: NotificationCategory): boolean {
+    if (category === NotificationCategory.ALL) return true;
+    if (category === NotificationCategory.MESSAGE) return prefs.messages;
+    if (category === NotificationCategory.GROUP) return prefs.groups;
+    if (category === NotificationCategory.CALL) return prefs.calls;
+    if (category === NotificationCategory.MENTION) return prefs.mentions;
+    if (category === NotificationCategory.CONNECTION) return prefs.connections;
+    if (category === NotificationCategory.SECURITY) return prefs.security;
+    if (category === NotificationCategory.SYSTEM) return true;
+    if (category === NotificationCategory.STATUS) return true;
+    return true;
+  }
+
+  private isChannelAllowed(prefs: NotificationPreferences, channel: NotificationChannel): boolean {
+    const deliveryChannels = prefs.deliveryChannels ?? {
+      [NotificationChannel.IN_APP]: true,
+      [NotificationChannel.PUSH]: true,
+      [NotificationChannel.EMAIL]: false,
+      [NotificationChannel.SMS]: false,
+    };
+
+    if (channel === NotificationChannel.IN_APP) return deliveryChannels.in_app ?? true;
+    if (channel === NotificationChannel.PUSH) return deliveryChannels.push ?? true;
+    if (channel === NotificationChannel.EMAIL) return deliveryChannels.email ?? false;
+    if (channel === NotificationChannel.SMS) return deliveryChannels.sms ?? false;
+
+    return true;
+  }
+
+  /**
    * Registers a device push token
    */
   public registerDeviceToken(
@@ -240,20 +319,30 @@ export class NotificationsService {
     if (!prefs.quietHoursStart || !prefs.quietHoursEnd) return false;
 
     try {
-      const [startH, startM] = prefs.quietHoursStart.split(':').map(Number);
-      const [endH, endM] = prefs.quietHoursEnd.split(':').map(Number);
+      const [startH, startM] = prefs.quietHoursStart.split(':').map((value) => Number.parseInt(value, 10) || 0);
+      const [endH, endM] = prefs.quietHoursEnd.split(':').map((value) => Number.parseInt(value, 10) || 0);
+      const timeZone = prefs.quietHoursTimezone || 'UTC';
 
-      const currentH = now.getHours();
-      const currentM = now.getMinutes();
-      const currentVal = currentH * 60 + currentM;
+      const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      const parts = formatter.formatToParts(now);
+      const currentHour = Number.parseInt(parts.find((part) => part.type === 'hour')?.value ?? '0', 10);
+      const currentMinute = Number.parseInt(parts.find((part) => part.type === 'minute')?.value ?? '0', 10);
+
+      const currentVal = currentHour * 60 + currentMinute;
       const startVal = startH * 60 + startM;
       const endVal = endH * 60 + endM;
 
       if (startVal < endVal) {
         return currentVal >= startVal && currentVal < endVal;
-      } else {
-        return currentVal >= startVal || currentVal < endVal;
       }
+
+      return currentVal >= startVal || currentVal < endVal;
     } catch {
       return false;
     }

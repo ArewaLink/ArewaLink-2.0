@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
@@ -124,6 +126,9 @@ export class BrowserNotificationsService {
   static getInstance() { return new BrowserNotificationsService(); }
   async getNotifications(auth: string | undefined, options: { category?: NotificationCategory } = {}) { return request(`/api/v1/notifications${options.category ? `?category=${encodeURIComponent(options.category)}` : ''}`, auth); }
   async getPreferences(auth: string | undefined) { return request('/api/v1/notification-preferences', auth); }
+  async updatePreferences(auth: string | undefined, updates: Record<string, unknown>) { return request('/api/v1/notification-preferences', auth, { ...json(updates), method: 'PATCH' }); }
+  async getCategories(auth: string | undefined) { return request('/api/v1/notifications/categories', auth); }
+  async evaluateEligibility(auth: string | undefined, body: Record<string, unknown>) { return request('/api/v1/notifications/eligibility', auth, json(body)); }
   async markAsRead(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}/read`, auth, { method: 'PATCH' }); }
   async markAllAsRead(auth: string | undefined, category?: NotificationCategory) { return request('/api/v1/notifications/read-all', auth, json(category ? { category } : {})); }
   async deleteNotification(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}`, auth, { method: 'DELETE' }); }

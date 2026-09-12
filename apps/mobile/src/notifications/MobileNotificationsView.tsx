@@ -35,34 +35,47 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
   const [totalUnread, setTotalUnread] = useState(0);
   const [quietHoursActive, setQuietHoursActive] = useState(false);
 
-  const loadNotifications = () => {
-    const result = notifService.getNotifications(userId, {
-      category: selectedCategory,
-    });
-    setNotifications(result.notifications);
-    setTotalUnread(result.totalUnread);
-    setQuietHoursActive(notifService.getPreferences(userId).quietHoursEnabled);
+  const loadNotifications = async () => {
+    try {
+      const [notificationsResult, preferencesResult] = await Promise.all([
+        notifService.getNotifications(undefined, {
+          category: selectedCategory,
+        }),
+        notifService.getPreferences(undefined),
+      ]);
+
+      const notificationsData = notificationsResult.data || notificationsResult;
+      const preferencesData = preferencesResult.data || preferencesResult;
+
+      setNotifications(notificationsData.notifications || []);
+      setTotalUnread(notificationsData.totalUnread || 0);
+      setQuietHoursActive(Boolean(preferencesData?.quietHoursEnabled));
+    } catch {
+      setNotifications([]);
+      setTotalUnread(0);
+      setQuietHoursActive(false);
+    }
   };
 
   useEffect(() => {
-    loadNotifications();
-  }, [userId, selectedCategory]);
+    void loadNotifications();
+  }, [selectedCategory]);
 
-  const handleMarkAsRead = (id: string, e?: React.MouseEvent) => {
+  const handleMarkAsRead = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    notifService.markAsRead(userId, id);
-    loadNotifications();
+    await notifService.markAsRead(undefined, id);
+    await loadNotifications();
   };
 
-  const handleMarkAllAsRead = () => {
-    notifService.markAllAsRead(userId, selectedCategory);
-    loadNotifications();
+  const handleMarkAllAsRead = async () => {
+    await notifService.markAllAsRead(undefined, selectedCategory);
+    await loadNotifications();
   };
 
-  const handleDelete = (id: string, e: React.MouseEvent) => {
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    notifService.deleteNotification(userId, id);
-    loadNotifications();
+    await notifService.deleteNotification(undefined, id);
+    await loadNotifications();
   };
 
   const handleItemClick = (notif: Notification) => {

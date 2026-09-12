@@ -9,6 +9,11 @@ import {
   UpdateNotificationPreferencesDTO,
   GetNotificationsQueryDTO,
   PaginatedNotificationsResult,
+  NotificationCategoryDefinition,
+  NotificationEligibilityRequest,
+  NotificationEligibilityResult,
+  NotificationChannel,
+  NotificationPriority,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { NotificationsService } from './notifications.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
@@ -203,6 +208,62 @@ export class NotificationsController {
       success: true,
       statusCode: 200,
       data: updated,
+      meta: this.createMeta(),
+    };
+  }
+
+  /**
+   * GET /api/v1/notifications/categories
+   * Returns the canonical notification taxonomy for frontend rendering.
+   */
+  public async getCategories(
+    authHeader: string | undefined
+  ): Promise<ApiResponseEnvelope<NotificationCategoryDefinition[]> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: [
+        { value: NotificationCategory.ALL, label: 'All Alerts', description: 'All notification categories', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.MESSAGE, label: 'Messages', description: 'Direct messages and message delivery', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.GROUP, label: 'Groups', description: 'Group conversations and channel activity', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.MENTION, label: 'Mentions', description: 'Mentions and replies', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.CONNECTION, label: 'Connections', description: 'Connection requests and social activity', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.CALL, label: 'Calls', description: 'Calls and voice meeting alerts', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.STATUS, label: 'Status', description: 'Status and story activity', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH] },
+        { value: NotificationCategory.SECURITY, label: 'Security', description: 'Security and account alerts', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.EMAIL] },
+        { value: NotificationCategory.SYSTEM, label: 'System', description: 'System announcements and platform updates', supportedChannels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.EMAIL] },
+      ],
+      meta: this.createMeta(),
+    };
+  }
+
+  /**
+   * POST /api/v1/notifications/eligibility
+   * Evaluates whether a notification should be surfaced for the authenticated user.
+   */
+  public async evaluateEligibility(
+    authHeader: string | undefined,
+    body: NotificationEligibilityRequest
+  ): Promise<ApiResponseEnvelope<NotificationEligibilityResult> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    const result = this.notificationsService.evaluateNotificationEligibility({
+      ...body,
+      userId: auth.user.userId,
+    });
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: result,
       meta: this.createMeta(),
     };
   }

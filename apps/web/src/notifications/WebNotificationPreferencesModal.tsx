@@ -20,7 +20,9 @@ import {
 import {
   NotificationPreferences,
   UpdateNotificationPreferencesDTO,
+  NotificationFrequency,
 } from '../../../../packages/shared-types/src/index.ts';
+import { BrowserNotificationsService } from '../../../../src/lib/browserApi.ts';
 
 interface WebNotificationPreferencesModalProps {
   isOpen: boolean;
@@ -36,41 +38,97 @@ export const WebNotificationPreferencesModal: React.FC<WebNotificationPreference
   onUpdated,
 }) => {
   const [prefs, setPrefs] = useState<NotificationPreferences>({
-    unreadEnabled: true,
-    messageEnabled: true,
-    contactEnabled: true,
-    channelEnabled: true,
-    quietHoursEnabled: false,
-    soundEnabled: true,
-    vibrateEnabled: true,
+    userId,
+    messages: true,
+    groups: true,
+    calls: true,
+    mentions: true,
+    connections: true,
+    reactions: true,
     security: true,
+    sound: true,
+    vibration: true,
+    messagePreviews: true,
+    quietHoursEnabled: false,
+    quietHoursStart: '22:00',
+    quietHoursEnd: '07:00',
+    quietHoursTimezone: 'Africa/Lagos',
+    frequency: NotificationFrequency.IMMEDIATE,
+    deliveryChannels: {
+      in_app: true,
+      push: true,
+      email: false,
+      sms: false,
+    },
+    updatedAt: new Date().toISOString(),
   });
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setSavedSuccess(false);
-    }
+    if (!isOpen) return;
+
+    const loadPreferences = async () => {
+      setIsLoading(true);
+      try {
+        const result = await BrowserNotificationsService.getInstance().getPreferences(undefined);
+        const loadedPrefs = (result.data || result) as NotificationPreferences;
+        if (loadedPrefs && loadedPrefs.userId) {
+          setPrefs({
+            ...loadedPrefs,
+            frequency: loadedPrefs.frequency || NotificationFrequency.IMMEDIATE,
+            deliveryChannels: loadedPrefs.deliveryChannels || {
+              in_app: true,
+              push: true,
+              email: false,
+              sms: false,
+            },
+          });
+        }
+      } catch {
+        // keep current defaults if loading fails
+      } finally {
+        setIsLoading(false);
+        setSavedSuccess(false);
+      }
+    };
+
+    void loadPreferences();
   }, [isOpen, userId]);
 
   if (!isOpen) return null;
 
-  const handleToggle = (key: keyof UpdateNotificationPreferencesDTO) => {
+  const handleToggle = async (key: keyof UpdateNotificationPreferencesDTO) => {
     if ((key as string) === 'security') return; // Immutable security policy
+    const value = Boolean(prefs[key as keyof NotificationPreferences]);
     const updated = {
       ...prefs,
-      [key]: !prefs[key as keyof NotificationPreferences],
+      [key]: !value,
     };
     setPrefs(updated);
-    if (onUpdated) onUpdated(updated);
-    triggerSavedNotice();
+
+    try {
+      await BrowserNotificationsService.getInstance().updatePreferences(undefined, {
+        [key]: !value,
+      });
+      if (onUpdated) onUpdated(updated);
+      triggerSavedNotice();
+    } catch {
+      setPrefs(prefs);
+    }
   };
 
-  const handleQuietHoursChange = (updates: Partial<UpdateNotificationPreferencesDTO>) => {
+  const handleQuietHoursChange = async (updates: Partial<UpdateNotificationPreferencesDTO>) => {
     const updated = { ...prefs, ...updates };
     setPrefs(updated);
-    if (onUpdated) onUpdated(updated);
-    triggerSavedNotice();
+
+    try {
+      await BrowserNotificationsService.getInstance().updatePreferences(undefined, updates);
+      if (onUpdated) onUpdated(updated);
+      triggerSavedNotice();
+    } catch {
+      setPrefs(prefs);
+    }
   };
 
   const triggerSavedNotice = () => {
@@ -104,12 +162,14 @@ export const WebNotificationPreferencesModal: React.FC<WebNotificationPreference
 
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1 text-sm text-[#F0F4F2]">
-          {savedSuccess && (
+          {isLoading ? (
+            <div className="text-xs text-[#9AAFA5]">Loading notification preferences…</div>
+          ) : savedSuccess ? (
             <div className="flex items-center gap-2 bg-[#0F5A38]/30 border border-[#0F5A38] text-[#419E70] text-xs px-3 py-2 rounded-lg">
               <Check className="w-4 h-4 text-[#D4AF37]" />
               <span>Preferences updated and synchronized across devices.</span>
             </div>
-          )}
+          ) : null}
 
           {/* Section 1: Granular Channels */}
           <div>

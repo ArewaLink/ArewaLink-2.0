@@ -6,6 +6,7 @@ import { ConversationsController } from '../modules/conversations/conversations.
 import { HealthController } from '../modules/health/health.controller.ts';
 import { MessagesController } from '../modules/messages/messages.controller.ts';
 import { UsersController } from '../modules/users/users.controller.ts';
+import { NotificationsController } from '../modules/notifications/notifications.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -18,6 +19,7 @@ export class ApiController {
   private readonly health = new HealthController();
   private readonly messages = new MessagesController();
   private readonly users = new UsersController();
+  private readonly notifications = new NotificationsController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -57,6 +59,17 @@ export class ApiController {
   @Post('conversations/:id/messages') sendMessage(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.messages.sendMessage(auth, id, body); }
 
   @Get('communities') discoverCommunities(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.communities.discover(auth, query); }
+
+  @Get('notifications') listNotifications(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.notifications.getNotifications(auth, query); }
+  @Get('notifications/unread-count') unreadCount(@Headers('authorization') auth: string | undefined) { return this.notifications.getUnreadCount(auth); }
+  @Get('notifications/categories') notificationCategories(@Headers('authorization') auth: string | undefined) { return this.notifications.getCategories(auth); }
+  @Get('notification-preferences') getUserPreferences(@Headers('authorization') auth: string | undefined) { return this.notifications.getPreferences(auth); }
+  @Patch('notification-preferences') updateUserPreferences(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.notifications.updatePreferences(auth, body); }
+  @Patch('notifications/:id/read') markNotificationRead(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.notifications.markAsRead(auth, id); }
+  @Post('notifications/read-all') markAllNotificationsRead(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.notifications.markAllAsRead(auth, body); }
+  @Delete('notifications/:id') deleteNotification(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.notifications.deleteNotification(auth, id); }
+  @Post('notifications/eligibility') evaluateNotificationEligibility(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.notifications.evaluateEligibility(auth, body); }
+
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }
   @Get('calls/:id') callSession(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.calls.getCallSession(auth, id); }
