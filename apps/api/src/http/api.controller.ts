@@ -10,6 +10,7 @@ import { UsersController } from '../modules/users/users.controller.ts';
 import { NotificationsController } from '../modules/notifications/notifications.controller.ts';
 import { CommunicationsController } from '../modules/communications/communications.controller.ts';
 import { PaymentController } from '../modules/payments/payment.controller.ts';
+import { FraudController } from '../modules/fraud/fraud.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -26,6 +27,7 @@ export class ApiController {
   private readonly notifications = new NotificationsController();
   private readonly communications = new CommunicationsController();
   private readonly payments = new PaymentController();
+  private readonly fraud = new FraudController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -94,6 +96,12 @@ export class ApiController {
   @Post('payments/:id/reconcile') reconcilePayment(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.payments.reconcile(auth || '', id, body); }
   @Get('payments/:id/audit') paymentAudit(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.payments.audit(auth || '', id); }
   @Post('payments/webhooks/:provider') paymentWebhook(@Param('provider') provider: string, @Headers('x-payment-signature') signature: string | undefined, @Body() body: Record<string, unknown>) { return this.payments.processStep51Webhook(provider, signature, body); }
+
+  @Post('fraud/evaluate') evaluateFraud(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.fraud.evaluate(auth, body); }
+  @Get('fraud/evaluations') fraudEvaluations(@Headers('authorization') auth: string | undefined, @Query('transactionId') transactionId?: string) { return this.fraud.list(auth, transactionId); }
+  @Get('fraud/evaluations/:id') fraudEvaluation(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.fraud.get(auth, id); }
+  @Get('fraud/events') fraudEvents(@Headers('authorization') auth: string | undefined, @Query('transactionId') transactionId?: string) { return this.fraud.events(auth, transactionId); }
+  @Patch('fraud/evaluations/:id/review') reviewFraud(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.fraud.review(auth, id, body); }
 
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }
