@@ -59,7 +59,6 @@ export interface AuthContextType {
   revokeSession: (sessionId: string) => Promise<boolean>;
   revokeAllOtherSessions: () => Promise<{ success: boolean; count: number }>;
   refreshActiveSessions: () => Promise<void>;
-  switchDemoAccount: (role: 'user' | 'admin' | 'moderator') => Promise<void>;
   clearError: () => void;
 }
 
@@ -357,37 +356,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const switchDemoAccount = async (role: 'user' | 'admin' | 'moderator') => {
-    setIsLoading(true);
-    try {
-      let identifier = '+2348012345678';
-      let password = 'ArewaPass2026!';
-      let deviceName = 'Chrome on macOS (Web)';
-      let platform = DevicePlatform.WEB;
-
-      if (role === 'admin') {
-        identifier = '+2348023456789';
-        password = 'AdminSecure2026#';
-        deviceName = 'Admin Workstation (Kano NOC)';
-        platform = DevicePlatform.DESKTOP;
-      } else if (role === 'moderator') {
-        identifier = '+2348034567890';
-        password = 'ModSafe2026!';
-        deviceName = 'Tecno Camon 20 (Mobile)';
-        platform = DevicePlatform.ANDROID;
-      }
-
-      const res = await apiCall('POST', '/auth/login', { identifier, password, deviceName, platform });
-      if (res.success && res.data) {
-        saveAuthState(res.data.user, res.data.tokens, res.data.session);
-      }
-    } catch {
-      // Demo account switching is optional when the API is unavailable.
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -410,7 +378,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         revokeSession,
         revokeAllOtherSessions,
         refreshActiveSessions,
-        switchDemoAccount,
         clearError,
       }}
     >

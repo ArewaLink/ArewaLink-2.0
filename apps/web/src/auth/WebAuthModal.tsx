@@ -29,12 +29,12 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   onClose,
   defaultTab = 'login',
 }) => {
-  const { login, register, switchDemoAccount, isLoading, error, clearError } = useAuth();
+  const { login, register, isLoading, error, clearError } = useAuth();
   const [tab, setTab] = useState<'login' | 'register'>(defaultTab);
 
   // Login Form
-  const [loginIdentifier, setLoginIdentifier] = useState('+234 801 234 5678');
-  const [loginPassword, setLoginPassword] = useState('ArewaPass2026!');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Register Form
@@ -87,13 +87,6 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     } else if (res.error) {
       setLocalError(res.error);
     }
-  };
-
-  const handleDemoLogin = async (role: 'user' | 'admin' | 'moderator') => {
-    setLocalError(null);
-    clearError();
-    await switchDemoAccount(role);
-    onClose();
   };
 
   return (
@@ -166,39 +159,6 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
               required
               fullWidth
             />
-
-            {/* Quick Demo Selector */}
-            <div className="p-3 rounded-xl bg-[#0F1411] border border-[#24322B] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#D4AF37]">
-                  Instant Test Accounts:
-                </span>
-                <span className="text-[10px] text-[#677E73]">One-Click Auth</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('user')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#0F5A38] text-xs font-semibold text-[#D2E8DD] text-center"
-                >
-                  👤 Standard User
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('admin')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#D4AF37] text-xs font-semibold text-[#D4AF37] text-center"
-                >
-                  🛡️ SysAdmin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('moderator')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#419E70] text-xs font-semibold text-[#419E70] text-center"
-                >
-                  ⚖️ Moderator
-                </button>
-              </div>
-            </div>
 
             <Button
               type="submit"

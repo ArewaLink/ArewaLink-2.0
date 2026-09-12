@@ -46,7 +46,6 @@ export const AuthIdentityExplorer: React.FC = () => {
     updateProfile,
     revokeSession,
     refreshActiveSessions,
-    switchDemoAccount,
   } = useAuth();
 
   // Test custom credentials state
@@ -56,18 +55,18 @@ export const AuthIdentityExplorer: React.FC = () => {
   const [regName, setRegName] = useState('Dr. Sanusi Lamido');
   const [regPhone, setRegPhone] = useState('+234 809 555 4321');
   const [regHandle, setRegHandle] = useState('sanusi_l');
-  const [regPassword, setRegPassword] = useState('ArewaKey2026!');
+  const [regPassword, setRegPassword] = useState('');
   const [sandboxActionLog, setSandboxActionLog] = useState<string[]>([
     '[System] Initialized Auth & Identity Engine with PBKDF2-SHA512 and JWT HS256 tokens.',
   ]);
 
   // Crypto Sandbox State
-  const [customPasswordToHash, setCustomPasswordToHash] = useState('ArewaPass2026!');
+  const [customPasswordToHash, setCustomPasswordToHash] = useState('');
   const [hashResult, setHashResult] = useState<{ hash: string; salt: string } | null>({
     hash: '[Browser-safe demo: password hashing performed on server]',
     salt: '[Not exposed to browser]',
   });
-  const [testPasswordToVerify, setTestPasswordToVerify] = useState('ArewaPass2026!');
+  const [testPasswordToVerify, setTestPasswordToVerify] = useState('');
   const [verifyResult, setVerifyResult] = useState<boolean | null>(null);
 
   const addLog = (msg: string) => {
@@ -137,37 +136,6 @@ export const AuthIdentityExplorer: React.FC = () => {
           </p>
         </div>
 
-        {/* Quick Demo Account Selector */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[#9AAFA5]">Switch Persona:</span>
-          <button
-            onClick={() => {
-              switchDemoAccount('user');
-              addLog('Switched active persona to Standard User: Amina Yusuf');
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#0F1411] border border-[#24322B] hover:border-[#0F5A38] text-xs font-semibold text-white"
-          >
-            👤 User (Amina)
-          </button>
-          <button
-            onClick={() => {
-              switchDemoAccount('admin');
-              addLog('Switched active persona to System Administrator: Abubakar Sadiq');
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#0F1411] border border-[#24322B] hover:border-[#D4AF37] text-xs font-semibold text-[#D4AF37]"
-          >
-            🛡️ Admin (Sadiq)
-          </button>
-          <button
-            onClick={() => {
-              switchDemoAccount('moderator');
-              addLog('Switched active persona to Moderator: Fatima Bello');
-            }}
-            className="px-3 py-1.5 rounded-lg bg-[#0F1411] border border-[#24322B] hover:border-[#419E70] text-xs font-semibold text-[#419E70]"
-          >
-            ⚖️ Mod (Fatima)
-          </button>
-        </div>
       </div>
 
       {/* Sub-Navigation Tabs */}

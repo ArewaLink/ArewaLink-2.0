@@ -23,12 +23,12 @@ import { DevicePlatform } from '../../../../packages/shared-types/src/index.ts';
 export type MobileAuthScreen = 'welcome' | 'login' | 'register';
 
 export const MobileAuthFlow: React.FC<{ onAuthenticated?: () => void }> = ({ onAuthenticated }) => {
-  const { login, register, switchDemoAccount, error, clearError, isLoading } = useAuth();
+  const { login, register, error, clearError, isLoading } = useAuth();
   const [screen, setScreen] = useState<MobileAuthScreen>('welcome');
 
   // Login Form State
-  const [loginIdentifier, setLoginIdentifier] = useState('+234 801 234 5678');
-  const [loginPassword, setLoginPassword] = useState('ArewaPass2026!');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   // Register Form State
@@ -80,15 +80,6 @@ export const MobileAuthFlow: React.FC<{ onAuthenticated?: () => void }> = ({ onA
       onAuthenticated();
     } else if (res.error) {
       setLocalError(res.error);
-    }
-  };
-
-  const handleDemoSelect = async (role: 'user' | 'admin' | 'moderator') => {
-    setLocalError(null);
-    clearError();
-    await switchDemoAccount(role);
-    if (onAuthenticated) {
-      onAuthenticated();
     }
   };
 
@@ -161,35 +152,6 @@ export const MobileAuthFlow: React.FC<{ onAuthenticated?: () => void }> = ({ onA
               Create New Account
             </Button>
 
-            {/* Quick Demo Login Bar */}
-            <div className="pt-2">
-              <div className="text-[10px] font-mono text-center text-[#677E73] uppercase tracking-wider mb-2">
-                Quick Test Accounts
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleDemoSelect('user')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#0F5A38] text-[10px] font-semibold text-[#D2E8DD] text-center"
-                >
-                  👤 Amina (User)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoSelect('admin')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#D4AF37] text-[10px] font-semibold text-[#D4AF37] text-center"
-                >
-                  🛡️ Sadiq (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoSelect('moderator')}
-                  className="px-2 py-1.5 rounded-lg bg-[#161E1A] border border-[#24322B] hover:border-[#419E70] text-[10px] font-semibold text-[#419E70] text-center"
-                >
-                  ⚖️ Mod
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -242,12 +204,6 @@ export const MobileAuthFlow: React.FC<{ onAuthenticated?: () => void }> = ({ onA
               />
             </div>
 
-            {/* Quick Demo Pill Helper */}
-            <div className="p-2.5 rounded-lg bg-[#0F1411] border border-[#24322B] text-[10px] space-y-1">
-              <span className="font-semibold text-[#D4AF37]">Demo Credentials Preset:</span>
-              <div className="text-[#9AAFA5] font-mono">Phone: +234 801 234 5678</div>
-              <div className="text-[#9AAFA5] font-mono">Password: ArewaPass2026!</div>
-            </div>
           </div>
 
           <div className="space-y-2 pt-4">

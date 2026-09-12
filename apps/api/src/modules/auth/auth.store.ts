@@ -245,6 +245,8 @@ export class AuthStore {
    * Seeds demo verified accounts with strong credentials for instant testing
    */
   private seedInitialAccounts() {
+    if (process.env.NODE_ENV === 'production') return;
+
     const defaultPrivacy: UserPrivacySettings = {
       phoneNumberVisibility: PrivacyVisibility.CONTACTS,
       lastSeenVisibility: PrivacyVisibility.EVERYONE,
