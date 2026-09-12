@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
+import { BoundedMemoryCache, cacheKey, DEFAULT_RETRY_POLICY, OfflineOperationQueue, retryDelay } from './performance.ts';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
@@ -8,7 +9,21 @@ type ApiEnvelope<T = any> = { success?: boolean; data?: T; [key: string]: any };
 
 type Listener = (payload: any) => void;
 
+const responseCache = new BoundedMemoryCache();
+const offlineQueue = new OfflineOperationQueue();
+const CACHEABLE_GETS = new Set(['/api/v1/localization/languages']);
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function isNetworkError(error: unknown): boolean {
+  return error instanceof TypeError;
+}
+
 async function request<T = any>(path: string, authHeader?: string, options: RequestInit = {}): Promise<ApiEnvelope<T>> {
+  const method = (options.method || 'GET').toUpperCase();
+  const canCache = method === 'GET' && CACHEABLE_GETS.has(path);
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
@@ -23,12 +38,33 @@ async function request<T = any>(path: string, authHeader?: string, options: Requ
         }
       })();
   if (resolvedAuth) headers.set('Authorization', resolvedAuth);
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+    const key = cacheKey(path, resolvedAuth);
+    if (canCache) {
+      const cached = responseCache.get<ApiEnvelope<T>>(key);
+      if (cached) return cached;
+    }
+  let response: Response | undefined;
+  let lastError: unknown;
+  const attempts = method === 'GET' ? DEFAULT_RETRY_POLICY.maxAttempts : 1;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers, signal: options.signal });
+      if (!isRetryableStatus(response.status) || attempt === attempts) break;
+    } catch (error) {
+      lastError = error;
+      if (!isNetworkError(error) || attempt === attempts) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)));
+  }
+  if (!response) throw lastError instanceof Error ? lastError : new Error('Network request failed');
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error?.message || data?.message || `API request failed (${response.status})`);
   if (data && data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
-    return { ...data, ...data.data };
+    const result = { ...data, ...data.data };
+    if (canCache) responseCache.set(key, result, 5 * 60 * 1000);
+    return result;
   }
+  if (canCache) responseCache.set(key, data, 5 * 60 * 1000);
   return data;
 }
 
@@ -178,6 +214,17 @@ export class BrowserLocalizationService {
     try { return localStorage.getItem(this.localStorageKey) === 'ha' ? 'ha' : 'en'; } catch { return 'en'; }
   }
   setLocalLanguage(language: 'en' | 'ha') { try { localStorage.setItem(this.localStorageKey, language); } catch { /* best effort */ } }
+}
+
+export class BrowserPerformanceService {
+  static getInstance() { return new BrowserPerformanceService(); }
+  queueSafeOfflineOperation(path: string, method: string, body?: unknown) {
+    return offlineQueue.enqueue({ path, method, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+  pendingOfflineOperations() { return offlineQueue.list(); }
+  removeOfflineOperation(id: string) { offlineQueue.remove(id); }
+  clearOfflineOperations() { offlineQueue.clear(); }
+  clearSafeGetCache() { responseCache.invalidate(); }
 }
 
 export class BrowserChannelsController {

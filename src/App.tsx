@@ -1,18 +1,18 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { TabType } from './types/console.ts';
 import { Header } from './components/Header.tsx';
-import { ComponentCatalog } from './components/ComponentCatalog.tsx';
-import { AuthIdentityExplorer } from './components/AuthIdentityExplorer.tsx';
-import { AlertCenterExplorer } from './components/AlertCenterExplorer.tsx';
-import { WebApplicationShell } from '../apps/web/src/shell/WebApplicationShell.tsx';
-import { MobileSimulator } from './components/MobileSimulator.tsx';
-import { AdminApplicationShell } from '../apps/admin/src/shell/AdminApplicationShell.tsx';
-import { EcosystemOverview } from './components/EcosystemOverview.tsx';
-import { DesignSystemViewer } from './components/DesignSystemViewer.tsx';
-import { ContractsViewer } from './components/ContractsViewer.tsx';
-import { DatabaseViewer } from './components/DatabaseViewer.tsx';
-import { VerificationRunner } from './components/VerificationRunner.tsx';
-import { DocsViewer } from './components/DocsViewer.tsx';
+const ComponentCatalog = lazy(() => import('./components/ComponentCatalog.tsx').then((module) => ({ default: module.ComponentCatalog })));
+const AuthIdentityExplorer = lazy(() => import('./components/AuthIdentityExplorer.tsx').then((module) => ({ default: module.AuthIdentityExplorer })));
+const AlertCenterExplorer = lazy(() => import('./components/AlertCenterExplorer.tsx').then((module) => ({ default: module.AlertCenterExplorer })));
+const WebApplicationShell = lazy(() => import('../apps/web/src/shell/WebApplicationShell.tsx').then((module) => ({ default: module.WebApplicationShell })));
+const MobileSimulator = lazy(() => import('./components/MobileSimulator.tsx').then((module) => ({ default: module.MobileSimulator })));
+const AdminApplicationShell = lazy(() => import('../apps/admin/src/shell/AdminApplicationShell.tsx').then((module) => ({ default: module.AdminApplicationShell })));
+const EcosystemOverview = lazy(() => import('./components/EcosystemOverview.tsx').then((module) => ({ default: module.EcosystemOverview })));
+const DesignSystemViewer = lazy(() => import('./components/DesignSystemViewer.tsx').then((module) => ({ default: module.DesignSystemViewer })));
+const ContractsViewer = lazy(() => import('./components/ContractsViewer.tsx').then((module) => ({ default: module.ContractsViewer })));
+const DatabaseViewer = lazy(() => import('./components/DatabaseViewer.tsx').then((module) => ({ default: module.DatabaseViewer })));
+const VerificationRunner = lazy(() => import('./components/VerificationRunner.tsx').then((module) => ({ default: module.VerificationRunner })));
+const DocsViewer = lazy(() => import('./components/DocsViewer.tsx').then((module) => ({ default: module.DocsViewer })));
 import { ShieldCheck, GitBranch } from 'lucide-react';
 import {
   ThemeProvider,
@@ -28,7 +28,9 @@ export default function App() {
       <ThemeProvider>
         <ToastProvider>
           <AuthProvider>
-            <WebApplicationShell />
+            <Suspense fallback={<div role="status" className="min-h-screen bg-[#0F1411] text-[#9AAFA5] p-6">Loading workspace...</div>}>
+              <WebApplicationShell />
+            </Suspense>
           </AuthProvider>
         </ToastProvider>
       </ThemeProvider>
@@ -44,6 +46,7 @@ export default function App() {
             <Header activeTab={activeTab} setActiveTab={setActiveTab} />
 
             {/* Main Content Viewport */}
+            <Suspense fallback={<div role="status" className="py-12 text-center text-sm text-[#9AAFA5]">Loading view...</div>}>
             <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
               {activeTab === 'alert-center' && <AlertCenterExplorer />}
               {activeTab === 'auth-identity' && <AuthIdentityExplorer />}
@@ -58,6 +61,7 @@ export default function App() {
               {activeTab === 'verification' && <VerificationRunner />}
               {activeTab === 'documentation' && <DocsViewer />}
             </main>
+            </Suspense>
 
             {/* Footer */}
             <footer className="border-t border-[#24322B] bg-[#0F1411] py-6 text-xs text-[#9AAFA5]">
