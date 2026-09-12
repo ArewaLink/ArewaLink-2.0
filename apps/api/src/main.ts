@@ -3,6 +3,7 @@ import { config as loadEnvironment } from 'dotenv';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ApiHttpModule } from './http/api.module.ts';
+import { API_PREFIX, ApiExceptionFilter } from './http/api-contracts.ts';
 import { observabilityMiddleware, observabilityLogger } from './observability.ts';
 
 loadEnvironment();
@@ -10,12 +11,12 @@ loadEnvironment();
 const DEFAULT_API_PORT = 4000;
 const API_HOST = process.env.API_HOST || '0.0.0.0';
 const API_PORT = Number(process.env.API_PORT || DEFAULT_API_PORT);
-const API_PREFIX = (process.env.API_PREFIX || '/api/v1').replace(/\/+$/, '');
+const configuredApiPrefix = (process.env.API_PREFIX || API_PREFIX).replace(/\/+$/, '');
 
 export async function bootstrapApi() {
   const app = await NestFactory.create(ApiHttpModule);
 
-  app.setGlobalPrefix(API_PREFIX.replace(/^\/+/, ''));
+  app.setGlobalPrefix(configuredApiPrefix.replace(/^\/+/, ''));
   app.enableCors({
     origin: [
       'http://localhost:3000',
@@ -38,6 +39,7 @@ export async function bootstrapApi() {
       forbidNonWhitelisted: false,
     })
   );
+  app.useGlobalFilters(new ApiExceptionFilter());
 
   await app.listen(API_PORT, API_HOST);
   observabilityLogger.log({ severity: 'INFO', operation: 'api.bootstrap', outcome: 'success' });
