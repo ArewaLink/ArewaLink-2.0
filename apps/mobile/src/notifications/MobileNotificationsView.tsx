@@ -166,6 +166,15 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
               <div
                 key={notif.id}
                 onClick={() => handleItemClick(notif)}
+                role="button"
+                tabIndex={0}
+                aria-label={`Open notification: ${notif.title}`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    handleItemClick(notif);
+                  }
+                }}
                 className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
                   isUnread
                     ? 'bg-[#161E1A] border-[#0F5A38] shadow-sm'
@@ -215,6 +224,7 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
                         )}
                         <button
                           onClick={(e) => handleDelete(notif.id, e)}
+                          aria-label={`Delete notification: ${notif.title}`}
                           className="text-[#9AAFA5] hover:text-[#E76F51]"
                         >
                           <Trash2 className="w-3 h-3" />

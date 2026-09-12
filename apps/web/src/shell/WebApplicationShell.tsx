@@ -191,8 +191,9 @@ export const WebApplicationShell: React.FC = () => {
         </div>
 
         {/* Global Search */}
-        <div className="relative hidden sm:block max-w-md w-full">
+        <div role="search" className="relative hidden sm:block max-w-md w-full">
           <Input
+            aria-label="Search conversations, contacts, or messages"
             isSearch
             placeholder="Search conversations, contacts, or messages (⌘K)..."
             value={searchQuery}
@@ -262,8 +263,10 @@ export const WebApplicationShell: React.FC = () => {
 
           {/* Auth Button or User Avatar */}
           {isAuthenticated && user ? (
-            <div
+            <button
+              type="button"
               onClick={() => setActiveTab('profile')}
+              aria-label={`Open profile for ${user.fullName}`}
               className="flex items-center gap-2 pl-2 border-l border-[#24322B] cursor-pointer hover:opacity-80 transition-opacity"
             >
               <Avatar name={user.fullName} size="sm" status={userStatus} />
@@ -271,7 +274,7 @@ export const WebApplicationShell: React.FC = () => {
                 <div className="text-xs font-bold text-white leading-tight">{user.fullName}</div>
                 <div className="text-[10px] text-[#9AAFA5] font-mono">@{user.handle}</div>
               </div>
-            </div>
+            </button>
           ) : (
             <Button
               variant="primary"

@@ -1,4 +1,4 @@
-import React, { useEffect, ReactNode } from 'react';
+import React, { useEffect, useId, useRef, ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 export interface BottomSheetProps {
@@ -16,19 +16,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   children,
   className = '',
 }) => {
+  const sheetId = useId();
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
         onClose();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    if (!isOpen) return;
+    returnFocusRef.current = document.activeElement as HTMLElement;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    window.setTimeout(() => sheetRef.current?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')?.focus(), 0);
     return () => {
       document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
+      returnFocusRef.current?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -43,6 +48,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       <div
         role="dialog"
         aria-modal="true"
+        ref={sheetRef}
+        aria-labelledby={title ? `${sheetId}-title` : undefined}
         className={`relative z-10 w-full max-w-lg bg-[#161E1A] border-t border-[#24322B] rounded-t-2xl shadow-2xl p-5 flex flex-col max-h-[85vh] animate-slideUp ${className}`}
       >
         {/* Drag Handle Bar */}
@@ -50,7 +57,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[#24322B] mb-3">
-          {title && <h3 className="text-sm font-bold text-white">{title}</h3>}
+          {title && <h3 id={`${sheetId}-title`} className="text-sm font-bold text-white">{title}</h3>}
           <button
             type="button"
             onClick={onClose}

@@ -50,6 +50,8 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
       } = props;
 
       const inputId = id || (label ? `input-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
+      const hintId = hint && inputId ? `${inputId}-hint` : undefined;
+      const errorId = error && inputId ? `${inputId}-error` : undefined;
       const stateStyles = error
         ? 'border-[#EF4444] focus:border-[#EF4444] focus:ring-[#EF4444]/20'
         : 'border-[#24322B] focus:border-[#0F5A38] focus:ring-[#0F5A38]/20 hover:border-[#419E70]/50';
@@ -68,17 +70,19 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
             id={inputId}
             ref={ref as React.Ref<HTMLTextAreaElement>}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={errorId || hintId}
             rows={rows}
             className={`${baseInputStyles} ${stateStyles} p-3 ${className}`}
             {...textareaProps}
           />
           {error ? (
-            <p className="flex items-center gap-1 text-xs text-[#EF4444]">
+            <p id={errorId} role="alert" className="flex items-center gap-1 text-xs text-[#EF4444]">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               <span>{error}</span>
             </p>
           ) : hint ? (
-            <p className="text-xs text-[#677E73]">{hint}</p>
+            <p id={hintId} className="text-xs text-[#677E73]">{hint}</p>
           ) : null}
         </div>
       );
@@ -104,6 +108,8 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
     } = props;
 
     const inputId = id || (label ? `input-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
+    const hintId = hint && inputId ? `${inputId}-hint` : undefined;
+    const errorId = error && inputId ? `${inputId}-error` : undefined;
     const hasValue = value !== undefined && value !== '' && value !== null;
     const stateStyles = error
       ? 'border-[#EF4444] focus:border-[#EF4444] focus:ring-[#EF4444]/20'
@@ -137,6 +143,8 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
             type={type}
             value={value}
             disabled={disabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={errorId || hintId}
             className={`${baseInputStyles} ${stateStyles} h-10 px-3.5 ${
               isSearch || leftIcon ? 'pl-9' : ''
             } ${isPassword || (isSearch && hasValue) || rightIcon ? 'pr-10' : ''} ${className}`}
@@ -147,7 +155,6 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
           {isPassword && !disabled && (
             <button
               type="button"
-              tabIndex={-1}
               onClick={() => setShowPassword(!showPassword)}
               className="absolute right-3 p-1 text-[#677E73] hover:text-[#D2E8DD] transition-colors"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -160,7 +167,6 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
           {isSearch && hasValue && !disabled && onClear && (
             <button
               type="button"
-              tabIndex={-1}
               onClick={onClear}
               className="absolute right-3 p-1 text-[#677E73] hover:text-[#D2E8DD] transition-colors"
               aria-label="Clear search query"
@@ -179,12 +185,12 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
 
         {/* Validation Error Message or Helper Hint */}
         {error ? (
-          <p className="flex items-center gap-1 text-xs text-[#EF4444]">
+          <p id={errorId} role="alert" className="flex items-center gap-1 text-xs text-[#EF4444]">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>{error}</span>
           </p>
         ) : hint ? (
-          <p className="text-xs text-[#677E73]">{hint}</p>
+          <p id={hintId} className="text-xs text-[#677E73]">{hint}</p>
         ) : null}
       </div>
     );

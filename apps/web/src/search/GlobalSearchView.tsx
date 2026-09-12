@@ -49,7 +49,7 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ query, authH
     if (query.trim().length < 2) return null;
 
     return (
-        <section className="absolute left-1/2 top-12 z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-[#24322B] bg-[#161E1A] shadow-2xl" aria-label="Global search results">
+        <section role="region" className="absolute left-1/2 top-12 z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-[#24322B] bg-[#161E1A] shadow-2xl" aria-label="Global search results">
             <div className="flex items-center justify-between border-b border-[#24322B] px-3 py-2 text-[11px] text-[#9AAFA5]">
                 <span className="flex items-center gap-2"><Search className="h-3.5 w-3.5 text-[#D4AF37]" />Global Search</span>
                 <button type="button" onClick={onClear} aria-label="Clear search" className="rounded p-1 text-[#9AAFA5] hover:text-white"><X className="h-3.5 w-3.5" /></button>

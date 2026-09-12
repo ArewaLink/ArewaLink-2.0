@@ -1,4 +1,4 @@
-import React, { useEffect, ReactNode } from 'react';
+import React, { useEffect, useId, useRef, ReactNode } from 'react';
 import { X, AlertTriangle } from 'lucide-react';
 import { Button } from './Button.tsx';
 
@@ -21,19 +21,27 @@ export const Dialog: React.FC<DialogProps> = ({
   footer,
   maxWidth = 'md',
 }) => {
+  const dialogId = useId();
+  const titleId = `${dialogId}-title`;
+  const descriptionId = `${dialogId}-description`;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
         onClose();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    if (!isOpen) return;
+    returnFocusRef.current = document.activeElement as HTMLElement;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    window.setTimeout(() => dialogRef.current?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')?.focus(), 0);
     return () => {
       document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
+      returnFocusRef.current?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -55,8 +63,9 @@ export const Dialog: React.FC<DialogProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'dialog-title' : undefined}
-        aria-describedby={description ? 'dialog-description' : undefined}
+        ref={dialogRef}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
         className={`relative z-10 w-full ${maxWidthClasses[maxWidth]} bg-[#161E1A] border border-[#24322B] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
       >
         {/* Header */}
@@ -64,12 +73,12 @@ export const Dialog: React.FC<DialogProps> = ({
           <div className="flex items-center justify-between p-5 border-b border-[#24322B]">
             <div>
               {title && (
-                <h2 id="dialog-title" className="text-base font-bold text-white">
+                <h2 id={titleId} className="text-base font-bold text-white">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id="dialog-description" className="text-xs text-[#9AAFA5] mt-1">
+                <p id={descriptionId} className="text-xs text-[#9AAFA5] mt-1">
                   {description}
                 </p>
               )}
