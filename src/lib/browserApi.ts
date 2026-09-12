@@ -2,6 +2,7 @@
 
 import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
 import { BoundedMemoryCache, cacheKey, DEFAULT_RETRY_POLICY, OfflineOperationQueue, retryDelay } from './performance.ts';
+import { createClientCorrelation, safeClientError } from './observability.ts';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
@@ -26,6 +27,9 @@ async function request<T = any>(path: string, authHeader?: string, options: Requ
   const canCache = method === 'GET' && CACHEABLE_GETS.has(path);
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
+  const correlation = createClientCorrelation();
+  headers.set('x-request-id', correlation.requestId);
+  headers.set('traceparent', `00-${correlation.traceId}-${correlation.requestId.replace(/[^a-z0-9]/gi, '').slice(0, 16).padEnd(16, '0')}-01`);
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const resolvedAuth = authHeader?.startsWith('Bearer ')
     ? authHeader
@@ -58,7 +62,10 @@ async function request<T = any>(path: string, authHeader?: string, options: Requ
   }
   if (!response) throw lastError instanceof Error ? lastError : new Error('Network request failed');
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error?.message || data?.message || `API request failed (${response.status})`);
+  if (!response.ok) {
+    const error = safeClientError(new Error(data?.error?.code || data?.message || `API request failed (${response.status})`));
+    throw new Error(`${error.category}:${error.message}`);
+  }
   if (data && data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
     const result = { ...data, ...data.data };
     if (canCache) responseCache.set(key, result, 5 * 60 * 1000);

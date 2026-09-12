@@ -3,6 +3,7 @@ import { config as loadEnvironment } from 'dotenv';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ApiHttpModule } from './http/api.module.ts';
+import { observabilityMiddleware, observabilityLogger } from './observability.ts';
 
 loadEnvironment();
 
@@ -25,7 +26,10 @@ export async function bootstrapApi() {
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['x-request-id', 'traceparent'],
   });
+
+  app.use(observabilityMiddleware);
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -36,12 +40,12 @@ export async function bootstrapApi() {
   );
 
   await app.listen(API_PORT, API_HOST);
-  console.log(`[ArewaLink API] listening on http://${API_HOST}:${API_PORT}${API_PREFIX}`);
+  observabilityLogger.log({ severity: 'INFO', operation: 'api.bootstrap', outcome: 'success' });
 
   return app;
 }
 
 bootstrapApi().catch((error) => {
-  console.error('[ArewaLink API] failed to start', error);
+  observabilityLogger.log({ severity: 'ERROR', operation: 'api.bootstrap', outcome: 'failure', errorCategory: 'internal', errorCode: error instanceof Error ? error.name : 'BOOTSTRAP_FAILED' });
   process.exit(1);
 });
