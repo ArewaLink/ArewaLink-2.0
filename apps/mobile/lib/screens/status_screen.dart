@@ -179,25 +179,33 @@ class _StatusScreenState extends State<StatusScreen> {
         child: ListView(
           padding: const EdgeInsets.all(ArewaSpacing.md),
           children: [
-            _SectionLabel(title: 'My Status', action: '24 hours'),
-            _StatusTile(
-              name: 'My Status',
+            Container(
+              margin: const EdgeInsets.only(bottom: ArewaSpacing.md),
+              padding: const EdgeInsets.all(ArewaSpacing.md),
+              decoration: BoxDecoration(
+                color: ArewaColors.darkCard,
+                borderRadius: BorderRadius.circular(ArewaRadius.xl),
+                border: Border.all(color: ArewaColors.darkBorder),
+              ),
+              child: _StatusTile(
+                name: 'My Status',
                 subtitle: activeStatuses.any((status) => status.name == 'My Status')
-                  ? 'Visible to ${activeStatuses.firstWhere((status) => status.name == 'My Status').audience}'
-                  : 'Share a text, photo, or video update',
-              viewed: false,
-              onTap: _showComposer,
-              isMine: true,
+                    ? 'Visible to ${activeStatuses.firstWhere((status) => status.name == 'My Status').audience}'
+                    : 'Tap to add status update',
+                viewed: false,
+                onTap: _showComposer,
+                isMine: true,
+              ),
             ),
-            const SizedBox(height: ArewaSpacing.lg),
-            _SectionLabel(title: 'Recent Updates', action: recent.isEmpty ? 'All caught up' : '${recent.length} new'),
+            const SizedBox(height: ArewaSpacing.sm),
+            _SectionLabel(title: 'Recent updates', action: recent.isEmpty ? 'All caught up' : '${recent.length} new'),
             if (recent.isEmpty)
               const _EmptyState(message: 'No new status updates right now.')
             else
               ...recent.map((status) => _StatusTile(name: status.name, subtitle: status.text ?? 'Media status', viewed: status.viewed, onTap: () => _openStatus(status))),
             const SizedBox(height: ArewaSpacing.lg),
             if (viewed.isNotEmpty) ...[
-              const _SectionLabel(title: 'Viewed Updates', action: 'Recent'),
+              const _SectionLabel(title: 'Viewed updates', action: 'Recent'),
               ...viewed.map((status) => _StatusTile(name: status.name, subtitle: status.text ?? 'Media status', viewed: true, onTap: () => _openStatus(status))),
             ],
           ],

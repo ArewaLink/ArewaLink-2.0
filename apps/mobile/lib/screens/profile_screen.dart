@@ -28,7 +28,6 @@ class MyProfileScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(ArewaSpacing.md),
           children: [
-            // Avatar & Header
             Center(
               child: Column(
                 children: [
@@ -52,14 +51,14 @@ class MyProfileScreen extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            color: ArewaColors.accent500,
+                            color: ArewaColors.primary600,
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: isDark ? ArewaColors.darkBackground : ArewaColors.lightBackground,
                               width: 2,
                             ),
                           ),
-                          child: const Icon(Icons.check, size: 14, color: Colors.black),
+                          child: const Icon(Icons.photo_camera, size: 14, color: Colors.white),
                         ),
                       ),
                     ],
@@ -98,13 +97,62 @@ class MyProfileScreen extends StatelessWidget {
                       color: isDark ? ArewaColors.darkTextSecondary : ArewaColors.lightTextSecondary,
                     ),
                   ),
+                  const SizedBox(height: ArewaSpacing.md),
+                  Text(
+                    'Software engineer & community lead based in Kano, Nigeria. Building high-performance software for the Sahel region.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: isDark ? ArewaColors.darkTextSecondary : ArewaColors.lightTextSecondary,
+                    ),
+                  ),
                 ],
               ),
             ),
 
             const SizedBox(height: ArewaSpacing.xl),
 
-            // Profile Information Cards
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+                      );
+                    },
+                    icon: const Icon(Icons.edit, color: Colors.white),
+                    label: const Text('Edit Profile', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: ArewaColors.primary600,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(ArewaRadius.md),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: ArewaSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {},
+                    icon: const Icon(Icons.share_outlined, color: ArewaColors.primary500),
+                    label: const Text('Share', style: TextStyle(color: ArewaColors.primary500, fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(color: ArewaColors.primary500),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(ArewaRadius.md),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: ArewaSpacing.xl),
+
             _buildInfoCard(
               isDark: isDark,
               icon: Icons.chat_bubble_outline,
@@ -140,25 +188,6 @@ class MyProfileScreen extends StatelessWidget {
               icon: Icons.calendar_today_outlined,
               label: 'Member Since',
               value: 'August 1, 2026',
-            ),
-
-            const SizedBox(height: ArewaSpacing.xl),
-
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const EditProfileScreen()),
-                );
-              },
-              icon: const Icon(Icons.edit, color: Colors.white),
-              label: const Text('Edit Profile Details', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: ArewaColors.primary600,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(ArewaRadius.md),
-                ),
-              ),
             ),
           ],
         ),

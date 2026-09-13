@@ -23,19 +23,18 @@ class SettingsScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md, vertical: ArewaSpacing.md),
       children: [
-        // Profile Summary Card
         InkWell(
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const MyProfileScreen()),
             );
           },
-          borderRadius: BorderRadius.circular(ArewaRadius.lg),
+          borderRadius: BorderRadius.circular(ArewaRadius.xl),
           child: Container(
             padding: const EdgeInsets.all(ArewaSpacing.md),
             decoration: BoxDecoration(
               color: isDark ? ArewaColors.darkCard : ArewaColors.lightCard,
-              borderRadius: BorderRadius.circular(ArewaRadius.lg),
+              borderRadius: BorderRadius.circular(ArewaRadius.xl),
               border: Border.all(
                 color: isDark ? ArewaColors.darkBorder : ArewaColors.lightBorder,
               ),
@@ -117,7 +116,6 @@ class SettingsScreen extends StatelessWidget {
 
         const SizedBox(height: ArewaSpacing.lg),
 
-        // Section: Personal & Account
         _buildSectionHeader('Account & Identity', isDark),
         _buildSettingsTile(
           context: context,
@@ -158,7 +156,6 @@ class SettingsScreen extends StatelessWidget {
 
         const SizedBox(height: ArewaSpacing.lg),
 
-        // Section: Privacy & Security
         _buildSectionHeader('Privacy & Permissions', isDark),
         _buildSettingsTile(
           context: context,
@@ -187,7 +184,6 @@ class SettingsScreen extends StatelessWidget {
 
         const SizedBox(height: ArewaSpacing.lg),
 
-        // Section: Preferences & System
         _buildSectionHeader('Preferences', isDark),
         _buildSettingsTile(
           context: context,
@@ -235,7 +231,6 @@ class SettingsScreen extends StatelessWidget {
 
         const SizedBox(height: ArewaSpacing.xl),
 
-        // Logout Action
         OutlinedButton.icon(
           onPressed: () {
             _showLogoutDialog(context);

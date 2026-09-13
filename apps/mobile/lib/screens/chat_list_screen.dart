@@ -71,7 +71,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
       title: 'Amina Yusuf',
       handle: 'amina_yusuf',
       avatarUrl: null,
-      lastMessagePreview: 'Wa aleikum salam! Step 06 conversation architecture is in place now.',
+      lastMessagePreview:
+          'Wa aleikum salam! Step 06 conversation architecture is in place now.',
       lastMessageTime: '10:42 AM',
       unreadCount: 0,
       isOnline: true,
@@ -116,11 +117,32 @@ class _ChatListScreenState extends State<ChatListScreen> {
           (c.lastMessagePreview?.toLowerCase().contains(q) ?? false);
     }).toList();
 
+    final statusHighlights = [
+      _StatusHighlight(
+        title: 'Your Story',
+        isMine: true,
+        accentColor: ArewaColors.primary500,
+      ),
+      ...filteredConversations.take(4).map(
+            (item) => _StatusHighlight(
+              title: item.title,
+              isOnline: item.isOnline,
+              isMuted: item.isGroup,
+              accentColor: item.isGroup
+                  ? ArewaColors.primary600
+                  : ArewaColors.primary500,
+              avatarText:
+                  item.title.isNotEmpty ? item.title[0].toUpperCase() : 'U',
+            ),
+          ),
+    ];
+
     return Scaffold(
       backgroundColor: ArewaColors.darkBackground,
       appBar: AppBar(
         backgroundColor: ArewaColors.darkCard,
         elevation: 0,
+        surfaceTintColor: Colors.transparent,
         title: const Text(
           'Chats',
           style: TextStyle(
@@ -131,20 +153,31 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.campaign_outlined, color: ArewaColors.accent500),
+            icon: const Icon(Icons.campaign_outlined,
+                color: ArewaColors.accent500),
             tooltip: 'Broadcast Channels',
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChannelsScreen())),
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const ChannelsScreen())),
           ),
-          IconButton(icon: const Icon(Icons.groups_2_outlined, color: ArewaColors.accent500), tooltip: 'Communities', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommunitiesScreen()))),
           IconButton(
-            icon: const Icon(Icons.auto_awesome_outlined, color: ArewaColors.accent500),
+            icon: const Icon(Icons.groups_2_outlined,
+                color: ArewaColors.accent500),
+            tooltip: 'Communities',
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const CommunitiesScreen())),
+          ),
+          IconButton(
+            icon: const Icon(Icons.auto_awesome_outlined,
+                color: ArewaColors.accent500),
             tooltip: 'Open Status',
             onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const StatusScreen()));
+              Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const StatusScreen()));
             },
           ),
           IconButton(
-            icon: const Icon(Icons.person_search_outlined, color: ArewaColors.accent500),
+            icon: const Icon(Icons.person_search_outlined,
+                color: ArewaColors.accent500),
             tooltip: 'Find Contacts',
             onPressed: () {
               Navigator.push(
@@ -157,7 +190,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: ArewaColors.primary600,
-        child: const Icon(Icons.chat, color: ArewaColors.accent500),
+        foregroundColor: ArewaColors.accent500,
+        tooltip: 'Start new chat',
+        child: const Icon(Icons.chat_bubble_outline, size: 24),
         onPressed: () {
           Navigator.push(
             context,
@@ -167,24 +202,27 @@ class _ChatListScreenState extends State<ChatListScreen> {
       ),
       body: Column(
         children: [
-          // Search Bar
           Padding(
-            padding: const EdgeInsets.all(ArewaSpacing.md),
+            padding: const EdgeInsets.fromLTRB(ArewaSpacing.md, ArewaSpacing.md,
+                ArewaSpacing.md, ArewaSpacing.sm),
             child: Container(
-              height: 42,
+              height: 48,
               decoration: BoxDecoration(
                 color: ArewaColors.darkCard,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(ArewaRadius.lg),
                 border: Border.all(color: ArewaColors.darkBorder),
               ),
               child: TextField(
                 controller: _searchController,
-                style: const TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 14),
+                style: const TextStyle(
+                    color: ArewaColors.darkTextPrimary, fontSize: 14),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search, color: ArewaColors.darkTextMuted, size: 20),
+                  prefixIcon: const Icon(Icons.search,
+                      color: ArewaColors.darkTextMuted, size: 20),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear, color: ArewaColors.darkTextMuted, size: 18),
+                          icon: const Icon(Icons.clear,
+                              color: ArewaColors.darkTextMuted, size: 18),
                           onPressed: () {
                             setState(() {
                               _searchController.clear();
@@ -194,9 +232,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         )
                       : null,
                   hintText: 'Search chats or messages...',
-                  hintStyle: const TextStyle(color: ArewaColors.darkTextMuted, fontSize: 13.5),
+                  hintStyle: const TextStyle(
+                      color: ArewaColors.darkTextMuted, fontSize: 13.5),
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
                 ),
                 onChanged: (val) {
                   setState(() => _searchQuery = val.trim());
@@ -204,8 +243,28 @@ class _ChatListScreenState extends State<ChatListScreen> {
               ),
             ),
           ),
-
-          // Conversation List
+          SizedBox(
+            height: 96,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md),
+              scrollDirection: Axis.horizontal,
+              itemCount: statusHighlights.length,
+              separatorBuilder: (_, __) =>
+                  const SizedBox(width: ArewaSpacing.sm),
+              itemBuilder: (context, index) {
+                final item = statusHighlights[index];
+                return _StatusHighlight(
+                  title: item.title,
+                  isMine: item.isMine,
+                  isOnline: item.isOnline,
+                  isMuted: item.isMuted,
+                  accentColor: item.accentColor,
+                  avatarText: item.avatarText,
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: ArewaSpacing.sm),
           Expanded(
             child: filteredConversations.isEmpty
                 ? Center(
@@ -219,7 +278,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         ),
                         const SizedBox(height: ArewaSpacing.md),
                         Text(
-                          _searchQuery.isEmpty ? 'No conversations yet' : 'No matching chats found',
+                          _searchQuery.isEmpty
+                              ? 'No conversations yet'
+                              : 'No matching chats found',
                           style: const TextStyle(
                             color: ArewaColors.darkTextSecondary,
                             fontSize: 15,
@@ -239,6 +300,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ),
                   )
                 : ListView.separated(
+                    padding: const EdgeInsets.only(bottom: ArewaSpacing.xl),
                     itemCount: filteredConversations.length,
                     separatorBuilder: (_, __) => const Divider(
                       color: ArewaColors.darkBorder,
@@ -247,160 +309,280 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ),
                     itemBuilder: (context, index) {
                       final item = filteredConversations[index];
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: ArewaSpacing.md,
-                          vertical: 4,
+                      return Container(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: ArewaSpacing.md),
+                        decoration: BoxDecoration(
+                          color: item.unreadCount > 0
+                              ? ArewaColors.darkCard
+                              : ArewaColors.darkBackground,
+                          borderRadius: BorderRadius.circular(ArewaRadius.xl),
                         ),
-                        leading: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 24,
-                              backgroundColor: item.isGroup ? ArewaColors.primary600 : ArewaColors.primary700,
-                              backgroundImage: item.avatarUrl != null ? NetworkImage(item.avatarUrl!) : null,
-                              child: item.avatarUrl == null
-                                  ? item.isGroup
-                                      ? const Icon(Icons.group, color: ArewaColors.accent500, size: 22)
-                                      : Text(
-                                          item.title.isNotEmpty ? item.title[0].toUpperCase() : 'U',
-                                          style: const TextStyle(
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: ArewaSpacing.md,
+                            vertical: 4,
+                          ),
+                          leading: Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 24,
+                                backgroundColor: item.isGroup
+                                    ? ArewaColors.primary600
+                                    : ArewaColors.primary700,
+                                backgroundImage: item.avatarUrl != null
+                                    ? NetworkImage(item.avatarUrl!)
+                                    : null,
+                                child: item.avatarUrl == null
+                                    ? item.isGroup
+                                        ? const Icon(Icons.group,
                                             color: ArewaColors.accent500,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 18,
-                                          ),
-                                        )
-                                  : null,
-                            ),
-                            if (!item.isGroup && item.isOnline)
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: Container(
-                                  width: 12,
-                                  height: 12,
-                                  decoration: BoxDecoration(
-                                    color: ArewaColors.success,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: ArewaColors.darkBackground, width: 2),
-                                  ),
-                                ),
+                                            size: 22)
+                                        : Text(
+                                            item.title.isNotEmpty
+                                                ? item.title[0].toUpperCase()
+                                                : 'U',
+                                            style: const TextStyle(
+                                              color: ArewaColors.accent500,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 18,
+                                            ),
+                                          )
+                                    : null,
                               ),
-                          ],
-                        ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      item.title,
-                                      style: const TextStyle(
-                                        color: ArewaColors.darkTextPrimary,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 15,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                              if (!item.isGroup && item.isOnline)
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    width: 12,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: ArewaColors.success,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: ArewaColors.darkBackground,
+                                          width: 2),
                                     ),
                                   ),
-                                  if (item.isGroup) ...[
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: ArewaColors.primary600,
-                                        borderRadius: BorderRadius.circular(4),
+                                ),
+                            ],
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        item.title,
+                                        style: const TextStyle(
+                                          color: ArewaColors.darkTextPrimary,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 15,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      child: const Text(
-                                        'Group',
-                                        style: TextStyle(
-                                          color: ArewaColors.accent500,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.bold,
+                                    ),
+                                    if (item.isGroup) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: ArewaColors.primary600,
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                        ),
+                                        child: const Text(
+                                          'Group',
+                                          style: TextStyle(
+                                            color: ArewaColors.accent500,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.bold,
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                    ],
                                   ],
-                                ],
-                              ),
-                            ),
-                            if (item.lastMessageTime != null)
-                              Text(
-                                item.lastMessageTime!,
-                                style: TextStyle(
-                                  color: item.unreadCount > 0 ? ArewaColors.accent500 : ArewaColors.darkTextMuted,
-                                  fontSize: 12,
-                                  fontWeight: item.unreadCount > 0 ? FontWeight.w600 : FontWeight.normal,
                                 ),
                               ),
-                          ],
-                        ),
-                        subtitle: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                item.lastMessagePreview ?? 'No messages yet',
-                                style: TextStyle(
-                                  color: item.unreadCount > 0 ? ArewaColors.darkTextPrimary : ArewaColors.darkTextSecondary,
-                                  fontSize: 13.5,
-                                  fontWeight: item.unreadCount > 0 ? FontWeight.w500 : FontWeight.normal,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (item.unreadCount > 0)
-                              Container(
-                                margin: const EdgeInsets.only(left: 6),
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: ArewaColors.accent500,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${item.unreadCount}',
-                                  style: const TextStyle(
-                                    color: ArewaColors.primary900,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                              if (item.lastMessageTime != null)
+                                Text(
+                                  item.lastMessageTime!,
+                                  style: TextStyle(
+                                    color: item.unreadCount > 0
+                                        ? ArewaColors.accent500
+                                        : ArewaColors.darkTextMuted,
+                                    fontSize: 12,
+                                    fontWeight: item.unreadCount > 0
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
                                   ),
                                 ),
+                            ],
+                          ),
+                          subtitle: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.lastMessagePreview ?? 'No messages yet',
+                                  style: TextStyle(
+                                    color: item.unreadCount > 0
+                                        ? ArewaColors.darkTextPrimary
+                                        : ArewaColors.darkTextSecondary,
+                                    fontSize: 13.5,
+                                    fontWeight: item.unreadCount > 0
+                                        ? FontWeight.w500
+                                        : FontWeight.normal,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                          ],
+                              if (item.unreadCount > 0)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: ArewaColors.accent500,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${item.unreadCount}',
+                                    style: const TextStyle(
+                                      color: ArewaColors.primary900,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          onTap: () {
+                            if (item.isGroup) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => GroupChatScreen(
+                                    conversationId: item.id,
+                                    title: item.title,
+                                    initialMemberCount: item.memberCount,
+                                    myRole: item.myRole,
+                                  ),
+                                ),
+                              );
+                            } else {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => DirectChatScreen(
+                                    conversationId: item.id,
+                                    participantUserId: item.participantUserId,
+                                    participantName: item.title,
+                                    participantHandle: item.handle,
+                                    participantAvatarUrl: item.avatarUrl,
+                                    isOnline: item.isOnline,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                         ),
-                        onTap: () {
-                          if (item.isGroup) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => GroupChatScreen(
-                                  conversationId: item.id,
-                                  title: item.title,
-                                  initialMemberCount: item.memberCount,
-                                  myRole: item.myRole,
-                                ),
-                              ),
-                            );
-                          } else {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => DirectChatScreen(
-                                  conversationId: item.id,
-                                  participantUserId: item.participantUserId,
-                                  participantName: item.title,
-                                  participantHandle: item.handle,
-                                  participantAvatarUrl: item.avatarUrl,
-                                  isOnline: item.isOnline,
-                                ),
-                              ),
-                            );
-                          }
-                        },
                       );
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusHighlight extends StatelessWidget {
+  final String title;
+  final bool isMine;
+  final bool isOnline;
+  final bool isMuted;
+  final Color accentColor;
+  final String? avatarText;
+
+  const _StatusHighlight({
+    required this.title,
+    this.isMine = false,
+    this.isOnline = false,
+    this.isMuted = false,
+    required this.accentColor,
+    this.avatarText,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Stack(
+            alignment: Alignment.bottomRight,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isMuted
+                        ? ArewaColors.darkTextMuted
+                        : ArewaColors.accent500,
+                    width: isMuted ? 1 : 2,
+                  ),
+                ),
+                child: CircleAvatar(
+                  radius: 26,
+                  backgroundColor: accentColor,
+                  child: isMine
+                      ? const Icon(Icons.add,
+                          color: ArewaColors.accent500, size: 22)
+                      : Text(
+                          avatarText ?? title.substring(0, 1).toUpperCase(),
+                          style: const TextStyle(
+                            color: ArewaColors.accent500,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                ),
+              ),
+              if (isOnline)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: ArewaColors.success,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: ArewaColors.darkBackground, width: 2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: ArewaColors.darkTextPrimary,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),

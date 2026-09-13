@@ -751,12 +751,14 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
     return Column(
       children: [
         Container(
-          color: Theme.of(context).cardColor,
+          padding: const EdgeInsets.symmetric(vertical: ArewaSpacing.sm),
+          color: ArewaColors.darkCard,
           child: TabBar(
             controller: _tabController,
             isScrollable: true,
             labelColor: ArewaColors.primary500,
             indicatorColor: ArewaColors.accent500,
+            indicatorWeight: 2,
             unselectedLabelColor: ArewaColors.darkTextSecondary,
             tabs: [
               Tab(
@@ -816,16 +818,9 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
           child: TabBarView(
             controller: _tabController,
             children: [
-              // 1. ALL CONTACTS
               _buildAllContactsTab(),
-
-              // 2. REQUESTS (Incoming & Outgoing)
               _buildRequestsTab(),
-
-              // 3. DISCOVER & SEARCH
               _buildDiscoverTab(),
-
-              // 4. BLOCKED ACCOUNTS
               _buildBlockedTab(),
             ],
           ),
@@ -1027,26 +1022,35 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(ArewaSpacing.md),
-          child: TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search, color: ArewaColors.accent500),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _searchController.clear();
-                        _onSearchChanged('');
-                      },
-                    )
-                  : null,
-              hintText: 'Search by @handle, full name, or phone...',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(ArewaRadius.lg)),
-              filled: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.fromLTRB(ArewaSpacing.md, ArewaSpacing.md, ArewaSpacing.md, ArewaSpacing.sm),
+          child: Container(
+            height: 48,
+            decoration: BoxDecoration(
+              color: ArewaColors.darkCard,
+              borderRadius: BorderRadius.circular(ArewaRadius.lg),
+              border: Border.all(color: ArewaColors.darkBorder),
             ),
-            onChanged: _onSearchChanged,
+            child: TextField(
+              controller: _searchController,
+              style: const TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 14),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search, color: ArewaColors.darkTextMuted, size: 20),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, color: ArewaColors.darkTextMuted),
+                        onPressed: () {
+                          _searchController.clear();
+                          _onSearchChanged('');
+                        },
+                      )
+                    : null,
+                hintText: 'Search by @handle, full name, or phone...',
+                hintStyle: const TextStyle(color: ArewaColors.darkTextMuted, fontSize: 13.5),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+              onChanged: _onSearchChanged,
+            ),
           ),
         ),
         if (_isSearching)
