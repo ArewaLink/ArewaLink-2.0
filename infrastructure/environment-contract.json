@@ -1,0 +1,63 @@
+{
+  "contractVersion": "step64.v1",
+  "application": "arewalink",
+  "runtime": {
+    "frontendPort": 3000,
+    "apiPort": 4000,
+    "apiPrefix": "/api/v1",
+    "healthPath": "/api/v1/health"
+  },
+  "database": {
+    "engine": "postgresql",
+    "version": "16",
+    "applicationDatabase": "arewalink_v2_db",
+    "connectionSource": "environment",
+    "requiredVariables": ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSL_MODE"],
+    "migrationPolicy": "operator-controlled-existing-migrations",
+    "legacyDatabaseGuard": "reject arewalink_db"
+  },
+  "redis": {
+    "engine": "redis",
+    "version": "7",
+    "connectionSource": "environment",
+    "requiredVariables": ["REDIS_HOST", "REDIS_PORT"],
+    "databaseIndexVariable": "REDIS_DB"
+  },
+  "environments": {
+    "development": {
+      "appEnv": "development",
+      "frontendUrl": "http://localhost:3000",
+      "apiUrl": "http://localhost:4000",
+      "databaseTarget": "local-only-arewalink_v2_db",
+      "redisTarget": "local-only-redis",
+      "secretSource": "local-process-environment"
+    },
+    "staging": {
+      "appEnv": "staging",
+      "frontendUrl": "${STAGING_FRONTEND_URL}",
+      "apiUrl": "${STAGING_API_URL}",
+      "databaseTarget": "staging-only-arewalink_v2_db",
+      "redisTarget": "staging-only-redis",
+      "secretSource": "deployment-platform-secret-store",
+      "requiresApproval": true
+    },
+    "production": {
+      "appEnv": "production",
+      "frontendUrl": "${PRODUCTION_FRONTEND_URL}",
+      "apiUrl": "${PRODUCTION_API_URL}",
+      "databaseTarget": "production-only-arewalink_v2_db",
+      "redisTarget": "production-only-redis",
+      "secretSource": "deployment-platform-secret-store",
+      "requiresApproval": true,
+      "deploymentOwner": "later-roadmap-step"
+    }
+  },
+  "deploymentSafety": {
+    "allowedProductionBranch": "main",
+    "productionDeploymentAutomated": false,
+    "terraformApplyAutomated": false,
+    "databaseMigrationsAutomated": false,
+    "cloudProvisioningAutomated": false,
+    "secretValuesCommitted": false
+  }
+}
