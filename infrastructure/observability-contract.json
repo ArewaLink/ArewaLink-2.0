@@ -1,0 +1,181 @@
+{
+  "contractVersion": "step65.v1",
+  "application": "arewalink",
+  "runtime": {
+    "frontendPort": 3000,
+    "apiPort": 4000,
+    "apiPrefix": "/api/v1",
+    "healthPath": "/api/v1/health"
+  },
+  "environments": ["development", "staging", "production"],
+  "serviceHealth": {
+    "liveness": {
+      "purpose": "Detect whether a service is alive and still running.",
+      "signals": ["process uptime", "heartbeat", "scheduler heartbeat", "runtime health endpoint"],
+      "status": ["alive", "degraded", "unavailable"]
+    },
+    "readiness": {
+      "purpose": "Determine whether a service is ready to accept requests.",
+      "signals": ["database connectivity", "redis connectivity", "dependency checks", "startup validation"],
+      "status": ["ready", "not-ready", "degraded"]
+    },
+    "dependencyHealth": {
+      "purpose": "Report whether required upstream and downstream services are healthy enough to satisfy the request path.",
+      "signals": ["postgres connectivity", "redis latency", "queue depth", "payment webhook reachability"],
+      "status": ["healthy", "degraded", "unavailable"]
+    },
+    "degradedState": "The service remains running but cannot reliably satisfy the expected SLA or required dependency path.",
+    "unavailableState": "The service cannot safely serve traffic or has failed readiness checks."
+  },
+  "monitoring": {
+    "api": {
+      "requestRate": "count of incoming requests by route and method",
+      "latency": "request and dependency latency distributions",
+      "errorRate": "request failures by status bucket and error class",
+      "httpStatusDistribution": "2xx/4xx/5xx segmentation",
+      "requestIds": "propagate x-request-id through logs and API traces",
+      "traceIds": "propagate traceparent and correlate logs across services"
+    },
+    "database": {
+      "connectivity": "connection success and failure rates",
+      "queryFailures": "failed SQL statements, deadlocks, and timeout count",
+      "connectionPressure": "active connections, pool saturation, and queue delay",
+      "latency": "query duration distribution",
+      "migrationState": "migration status, drift detection, and pending schema checks"
+    },
+    "redis": {
+      "connectivity": "redis reachability and ping success",
+      "commandFailures": "failed writes, reads, and queue operations",
+      "latency": "call duration distribution",
+      "queueHealth": "queue depth, worker backlog, and retry pressure"
+    },
+    "frontend": {
+      "availability": "frontend asset and page reachability",
+      "assetLoadingFailures": "broken JS/CSS bundles or static asset failures",
+      "apiConnectivityFailures": "browser requests failing to reach the API"
+    },
+    "workers": {
+      "queueDepth": "pending job count and backlog age",
+      "jobFailures": "failed jobs and retry counts",
+      "retryPressure": "retries per minute and stalled worker backlog",
+      "workerAvailability": "worker heartbeat and active executor count"
+    },
+    "security": {
+      "authenticationFailures": "failed logins, token validation errors, and lockout triggers",
+      "authorizationFailures": "403 events and privilege violations",
+      "rateLimitEvents": "429 spikes and IP/user throttling activity",
+      "suspiciousActivitySignals": "rapid credential abuse, anomaly patterns, and blocked requests"
+    },
+    "payments": {
+      "paymentFailureSignals": "gateway failures, timeouts, and rejected charges",
+      "webhookFailureSignals": "failed callbacks and retries",
+      "reconciliationExceptions": "ledger mismatch, settlement exceptions, and accounting drift"
+    }
+  },
+  "severityModel": {
+    "SEV-1": {
+      "trigger": "Critical production outage or active security incident that endangers data, availability, or trust.",
+      "response": "Immediate incident bridge and executive escalation.",
+      "escalation": "Incident commander, service owners, security lead, and operational leadership.",
+      "communication": "Immediate status update to stakeholders and an incident channel with regular cadence.",
+      "resolution": "Restore the service or contain the active risk with documented evidence and mitigation."
+    },
+    "SEV-2": {
+      "trigger": "Major production degradation affecting critical user workflows or core service integrity.",
+      "response": "Fast triage, mitigation plan, and stakeholder notification within defined operational windows.",
+      "escalation": "Service owner and senior engineering on-call with customer-impact awareness.",
+      "communication": "Status updates on the relevant incident channel with impact summary.",
+      "resolution": "Mitigate or restore service with evidence of health and recovery verification."
+    },
+    "SEV-3": {
+      "trigger": "Limited production issue with a workaround or partial functional degradation.",
+      "response": "Owned investigation and mitigation within a normal operational response window.",
+      "escalation": "Service owner and relevant support or platform owner as needed.",
+      "communication": "Operational update and issue tracking record.",
+      "resolution": "Resolve through a documented fix path and verify the workaround is safe."
+    },
+    "SEV-4": {
+      "trigger": "Minor problem, noisy failure, or non-urgent quality issue with low user impact.",
+      "response": "Track and address in normal work management.",
+      "escalation": "Service owner or queue-based triage only.",
+      "communication": "Issue tracking and stakeholder awareness if the impact is visible.",
+      "resolution": "Fix in planned work and confirm no operational risk remains."
+    }
+  },
+  "alerting": {
+    "grouping": "Group alerts by service, environment, and failing dependency to reduce duplicate signals.",
+    "deduplication": "One active incident record per service and failure class until recovery is confirmed.",
+    "cooldown": "Suppress repeated notifications for the same active incident until the cooldown window expires or the signal changes.",
+    "repeatedFailureSuppression": "Do not page repeatedly for the same root cause when the existing incident is acknowledged and still active.",
+    "recoveryNotifications": "Emit a restoration signal when the service returns to healthy, degraded-free readiness.",
+    "escalation": "Escalate only when the incident remains active beyond the configured response window or severity increases.",
+    "maintenanceWindows": "Temporarily suppress non-critical alerts during approved maintenance or controlled degradation windows.",
+    "falsePositiveHandling": "Reclassify or close alerts where evidence shows the issue was a transient test, stale signal, or a known safe degradation."
+  },
+  "incidentLifecycle": [
+    "DETECTED",
+    "TRIAGED",
+    "ACKNOWLEDGED",
+    "INVESTIGATING",
+    "MITIGATING",
+    "RECOVERING",
+    "RESOLVED",
+    "POST-INCIDENT REVIEW"
+  ],
+  "evidenceRequirements": [
+    "timestamp",
+    "affectedService",
+    "severity",
+    "requestId",
+    "traceId",
+    "logs",
+    "healthStatus",
+    "deploymentVersion",
+    "environment",
+    "dependencyStatus",
+    "mitigationActions",
+    "recoveryEvidence",
+    "rootCause",
+    "followUpActions"
+  ],
+  "runbooks": {
+    "api_unavailable": "Symptoms: API returns unavailable or health checks fail. First checks: confirm process, route health, and dependency status. Evidence: request IDs, trace IDs, logs, deployment version. Mitigation: isolate or restrict traffic, validate upstream dependencies, and promote recovery only after health verification.",
+    "database_unavailable": "Symptoms: connection failure or migration readiness errors. First checks: connectivity, pool pressure, and migration status. Evidence: DB logs, connection metrics, migration state, recent deploy version. Mitigation: stop writes if required, route to a safe degraded mode, and recover only after dependency health is restored.",
+    "redis_unavailable": "Symptoms: cache failures, queue stall, token/session instability, rate limit dysfunction. First checks: redis reachability, latency, and queue backlog. Evidence: command failures and queue depth. Mitigation: isolate dependent workers and verify service readiness before resuming traffic.",
+    "elevated_api_errors": "Symptoms: increased 4xx/5xx counts. First checks: status distribution, trace IDs, dependency errors, schema validation. Evidence: request IDs and error buckets. Mitigation: reduce traffic or route to a controlled degraded state while preserving audit logs.",
+    "high_api_latency": "Symptoms: elevated p95/p99 latency with healthy availability. First checks: resource pressure, dependency latency, and queue saturation. Evidence: latency signal and dependency health. Mitigation: throttle load or degrade noncritical paths until normal conditions return.",
+    "authentication_failure_spike": "Symptoms: 401/403 spike or lockout. First checks: auth service errors, validation anomalies, and rate-limit events. Evidence: request IDs, error category, lockout metrics. Mitigation: disable high-risk paths only if safe and necessary; never expose secrets.",
+    "payment_webhook_degradation": "Symptoms: failed payment callbacks, reconciliation exceptions, or webhook retry storms. First checks: gateway status, worker backlog, and ledger reconciliation. Evidence: webhook logs, payment IDs, retry counts, and reconciliation state. Mitigation: disable non-critical retries or route through a safe fallback while preserving audit evidence.",
+    "queue_worker_degradation": "Symptoms: backlog growth, failed jobs, or stale workers. First checks: queue depth, active workers, recent failures. Evidence: job history, retry pressure, worker heartbeats. Mitigation: reduce load and repair worker health before restoring throughput.",
+    "frontend_unavailable": "Symptoms: page loads fail or browser requests cannot reach the API. First checks: static asset health, API health endpoint, and browser error logs. Evidence: asset status, API connectivity, and user-impact count. Mitigation: restore asset serving or restrict affected flows while preserving evidence.",
+    "security_incident": "Symptoms: suspicious activity, credential abuse, or unauthorized access pattern. First checks: auth failure rate, blocked requests, and data access anomalies. Evidence: log timeline, user identifiers as necessary, request IDs, and mitigations. Mitigation: isolate the signal, restrict access, and engage the security owner."
+  },
+  "releaseCorrelation": {
+    "environment": "Each incident record must include the deployment environment: development, staging, or production.",
+    "releaseVersion": "Attach the currently deployed version or release tag to every incident.",
+    "deploymentTimestamp": "Record when the service or deployment entered service.",
+    "commitSHA": "Record the deployment commit reference when available.",
+    "migrationState": "Record schema/migration state so database changes can be correlated with service impact.",
+    "contract": "Use the Step 64 infrastructure environment contract to correlate incidents to the correct environment and service boundary."
+  },
+  "productionSafety": {
+    "noDirectProductionMutation": "Do not perform direct database mutation during incident triage unless an authorized runbook explicitly permits it.",
+    "noCredentialSharing": "Never share credentials, tokens, or sensitive material through chat, logs, or issue tracking.",
+    "noSecretsInLogs": "Secrets, OTPs, payment authorization values, and personal data must not be written to logs or incident records.",
+    "noDestructiveRecoveryWithoutAuthorization": "Do not run destructive recovery actions without explicit approval and evidence of operational impact.",
+    "stagingValidationBeforeProduction": "Production changes must be validated in staging before release to production.",
+    "backupRecoveryEvidence": "Collect evidence of backups or recovery readiness before any high-risk recovery action."
+  },
+  "operationalReadiness": {
+    "healthEndpointAvailability": "The API health endpoint must be available and report service status in the defined contract.",
+    "monitoringCoverage": "Each defined service category must have a documented signal set and evidence path.",
+    "alertSeverityModel": "The severity model must define trigger, response, escalation, communication, and resolution requirements.",
+    "incidentLifecycle": "The operational lifecycle must be tracked and evidence-backed.",
+    "runbookCoverage": "Recovery actions must be documented for the required operational categories.",
+    "releaseCorrelation": "Incidents must be correlated to environment, version, and deployment metadata.",
+    "recoveryVerification": "Recovery requires evidence that health and dependency checks are restored.",
+    "auditability": "All incidents and mitigations must leave an auditable record without exposing secrets.",
+    "secretSafety": "Operational evidence must avoid secret, token, OTP, and excessive personal data exposure."
+  },
+  "providerNeutralImplementation": "This contract defines the required operational logic without claiming that a monitoring, alerting, or incident tool is already installed or configured. Provider-specific systems may be connected later, but the repository contract remains provider-neutral."
+}
