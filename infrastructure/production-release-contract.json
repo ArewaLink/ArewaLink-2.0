@@ -1,0 +1,127 @@
+{
+  "contractVersion": "step66.v1",
+  "application": "arewalink",
+  "releaseIdentity": {
+    "name": "ArewaLink 2.0",
+    "releaseVersionContract": "release version must be recorded before production approval",
+    "gitCommit": "commit SHA must be attached to the release record",
+    "releaseCandidate": "RC or release tag is required before production launch approval",
+    "buildIdentification": "build artifact hash or package metadata must be retained in the release record",
+    "environmentIdentification": "development, staging, and production must be explicitly identified"
+  },
+  "productionEnvironment": {
+    "frontend": "production frontend must be isolated from local or staging-only service configuration",
+    "api": "production API must be isolated and bound to canonical runtime values",
+    "productionApi": {
+      "environment": "production",
+      "apiPort": 4000,
+      "apiPrefix": "/api/v1",
+      "healthEndpoint": "/api/v1/health",
+      "readinessConditions": [
+        "GET /api/v1/health returns healthy status",
+        "PostgreSQL connectivity and migration readiness are validated for arewalink_v2_db",
+        "Redis connectivity and runtime health are validated",
+        "dependency health is validated for the API path and downstream services",
+        "environment is explicitly identified as production and isolated from development and staging values",
+        "production approval is recorded before launch authorization",
+        "legacy arewalink_db is rejected and not used as a production target",
+        "no hard-coded production secrets or demo credentials are used"
+      ]
+    },
+    "apiPrefix": "/api/v1",
+    "healthEndpoint": "/api/v1/health",
+    "databaseTarget": "arewalink_v2_db",
+    "databaseRole": "arewalink_app",
+    "redisDependency": "Redis remains required and must be configured separately from local/test values",
+    "environmentSeparation": "development, staging, and production must remain logically distinct",
+    "productionSecrets": "production secrets must come from secure environment or secret management only",
+    "noDevelopmentCredentials": true,
+    "noDemoCredentials": true,
+    "noTestAccountsInProduction": true,
+    "legacyDatabaseUsage": "The legacy database is prohibited for application production deployment"
+  },
+  "applicationHealth": {
+    "liveness": "The service is alive and still running.",
+    "readiness": "The service is ready to accept traffic and pass dependency checks.",
+    "apiAvailability": "The API must answer health and service requests reliably on the canonical route.",
+    "databaseConnectivity": "The application must validate PostgreSQL reachability and migration readiness before release approval.",
+    "redisConnectivity": "Redis must be reachable and healthy for cache, rate limiting, and queue usage where required.",
+    "dependencyHealth": "Critical dependencies are validated before production certification can proceed.",
+    "degradedStateHandling": "A degraded service must remain controlled and evidence-backed.",
+    "unavailableStateHandling": "An unavailable service is not release-ready and requires mitigation or rollback evidence."
+  },
+  "buildCertification": {
+    "dependencyInstallation": "Dependencies must be installed using the repository-defined workflow and no undeclared package installation is implied.",
+    "typescriptVerification": "The TypeScript contract must be checked with the canonical repository lint or equivalent verification",
+    "productionFrontendBuild": "Frontend build must be generated in the repository-defined production build workflow",
+    "backendStartupVerification": "Backend startup must be verified using the canonical runtime and health path",
+    "buildArtifacts": "Generated build artifacts must be retained and traceable to the release candidate",
+    "reproducibilityExpectations": "Release artifacts must be reproducible from the same source, environment contract, and version metadata"
+  },
+  "regressionCertification": {
+    "fullRegressionSuite": "Repository regression tests must be run and any release-blocking failure recorded with evidence",
+    "stepSpecificCertification": ["step64", "step65", "step66"],
+    "releaseBlockingFailures": "Any blocker identified by the release gate must be recorded before production release authorization.",
+    "knownBaselineIssues": "Known baseline issues must be explicitly documented and not claimed as new production readiness evidence."
+  },
+  "databaseReleaseReadiness": {
+    "correctProductionDatabaseTarget": "arewalink_v2_db",
+    "migrationPolicy": "Existing migrations remain operator-controlled and are not executed automatically during release certification.",
+    "migrationApproval": "Production migration approval is required before any schema change is applied.",
+    "backupRequirement": "A valid backup or restore plan must be present before any high-risk migration or recovery action.",
+    "rollbackStrategy": "A reversible rollback path must be documented for schema or runtime changes.",
+    "schemaCompatibility": "Schema compatibility must be checked against the running production release candidate.",
+    "legacyDatabaseProtection": "The legacy database must not be used as a production deployment target.",
+    "prohibitionOnUnapprovedProductionMigrations": true
+  },
+  "redisRuntimeReadiness": {
+    "redisAvailability": "Redis must be reachable and matching the production runtime contract.",
+    "queueAndWorkerExpectations": "Queues and worker processes must be validated against backlog and failure thresholds.",
+    "cacheBehavior": "Cache behavior must not mask or hide service failures.",
+    "degradedFailureBehavior": "Redis degradation must be treated as a service-risk condition with documented operator action.",
+    "productionConfigurationSeparation": "Production Redis config must remain isolated from local or test configuration."
+  },
+  "securityReleaseGate": {
+    "noHardCodedProductionSecrets": true,
+    "noDemoCredentials": true,
+    "authenticationBoundary": "Authentication and authorization boundaries must remain enforced in production.",
+    "authorizationPolicy": "RBAC and resource ownership checks must remain required.",
+    "cors": "CORS policy must remain restricted to approved origins.",
+    "securityHeaders": "Security headers must remain enabled in the production configuration contract.",
+    "requestLimits": "Rate limiting and request limits must remain enforced.",
+    "webhookPaymentProtections": "Webhook signatures and payment verification controls must remain in place.",
+    "mediaAccessControls": "Media and upload access must remain scoped to authorized users and entities.",
+    "idorProtections": "IDOR and unauthorized object access checks must remain mandatory.",
+    "secretManagementExpectations": "Secrets must be stored and supplied via secure secret management and never embedded in code or artifacts."
+  },
+  "storeReadiness": {
+    "androidApplicationIdentity": "Android app identity must be versioned and uniquely identified.",
+    "packageApplicationId": "Application/package ID must be set for the approved production build.",
+    "versionName": "Application version name must match the release record.",
+    "versionCode": "Application version code must be incremented according to release policy.",
+    "releaseSigning": "Android signing configuration must be configured and checked before store publication.",
+    "aabGeneration": "App Bundle generation must be validated before submission to the store.",
+    "productionBuild": "The production build must be generated and retained with the release certificate.",
+    "appIcon": "The app icon must be present, correct, and aligned with the approved brand.",
+    "splashStartupPresentation": "Startup and splash presentation must be verified for release quality.",
+    "permissions": "All requested Android permissions must be justified and approved for the release.",
+    "privacyPolicy": "A privacy policy must be present and associated with the mobile release.",
+    "terms": "Terms of service must be present and associated with the mobile release.",
+    "data": "Data handling, retention, and user-consent expectations for the release must be documented and operational."
+  },
+  "releaseGate": {
+    "requiredEvidence": [
+      "release identity",
+      "environment mapping",
+      "health verification",
+      "build verification",
+      "regression status",
+      "database readiness",
+      "redis readiness",
+      "security gate",
+      "store readiness"
+    ],
+    "readyForControlledStaging": "Only if all required evidence is present and blockers are explicitly closed or waived by authorized release ownership.",
+    "notProductionDeployment": "This contract defines a release certification gate and does not perform real production deployment or store submission."
+  }
+}
