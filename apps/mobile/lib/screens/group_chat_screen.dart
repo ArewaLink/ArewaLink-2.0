@@ -76,7 +76,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         conversationId: widget.conversationId,
         senderId: 'my-user-id',
         senderName: 'You',
-        content: 'Madalla! The group conversation architecture is running smoothly.',
+        content:
+            'Madalla! The group conversation architecture is running smoothly.',
         createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
         isMe: true,
       ),
@@ -85,7 +86,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   bool get _canPost {
     if (!widget.onlyAdminsCanPost) return true;
-    return widget.myRole == GroupRoleMobile.owner || widget.myRole == GroupRoleMobile.admin;
+    return widget.myRole == GroupRoleMobile.owner ||
+        widget.myRole == GroupRoleMobile.admin;
   }
 
   void _sendMessage() {
@@ -127,7 +129,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         elevation: 0,
         titleSpacing: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: ArewaColors.darkTextSecondary),
+          icon: const Icon(Icons.arrow_back,
+              color: ArewaColors.darkTextSecondary),
           onPressed: () => Navigator.pop(context),
         ),
         title: InkWell(
@@ -151,10 +154,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 decoration: BoxDecoration(
                   color: ArewaColors.primary600,
                   shape: BoxShape.circle,
-                  border: Border.all(color: ArewaColors.accent500.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: ArewaColors.accent500.withValues(alpha: 0.3)),
                 ),
                 child: const Center(
-                  child: Icon(Icons.group, color: ArewaColors.accent500, size: 18),
+                  child:
+                      Icon(Icons.group, color: ArewaColors.accent500, size: 18),
                 ),
               ),
               const SizedBox(width: ArewaSpacing.sm),
@@ -171,7 +176,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   ),
                   Text(
                     '${widget.initialMemberCount} members',
-                    style: const TextStyle(color: ArewaColors.darkTextMuted, fontSize: 11),
+                    style: const TextStyle(
+                        color: ArewaColors.darkTextMuted, fontSize: 11),
                   ),
                 ],
               ),
@@ -180,7 +186,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.info_outline, color: ArewaColors.darkTextSecondary),
+            icon: const Icon(Icons.info_outline,
+                color: ArewaColors.darkTextSecondary),
             onPressed: () {
               Navigator.push(
                 context,
@@ -202,27 +209,37 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md, vertical: ArewaSpacing.sm),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: ArewaSpacing.md, vertical: ArewaSpacing.sm),
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final msg = _messages[index];
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Align(
-                    alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
+                    alignment:
+                        msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
-                      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-                      padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md, vertical: 10),
+                      constraints: BoxConstraints(
+                          maxWidth: MediaQuery.of(context).size.width * 0.78),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: ArewaSpacing.md, vertical: 10),
                       decoration: BoxDecoration(
-                        color: msg.isMe ? ArewaColors.primary600 : ArewaColors.darkCard,
+                        color: msg.isMe
+                            ? ArewaColors.primary600
+                            : ArewaColors.darkCard,
                         borderRadius: BorderRadius.only(
-                          topLeft: const Radius.circular(ArewaRadius.md),
-                          topRight: const Radius.circular(ArewaRadius.md),
-                          bottomLeft: Radius.circular(msg.isMe ? ArewaRadius.md : 0),
-                          bottomRight: Radius.circular(msg.isMe ? 0 : ArewaRadius.md),
+                          topLeft: const Radius.circular(ArewaRadius.lg),
+                          topRight: const Radius.circular(ArewaRadius.lg),
+                          bottomLeft:
+                              Radius.circular(msg.isMe ? ArewaRadius.lg : 6),
+                          bottomRight:
+                              Radius.circular(msg.isMe ? 6 : ArewaRadius.lg),
                         ),
                         border: Border.all(
-                          color: msg.isMe ? ArewaColors.primary500 : ArewaColors.darkBorder,
+                          color: msg.isMe
+                              ? ArewaColors.primary500.withValues(alpha: 0.35)
+                              : ArewaColors.darkBorder,
                         ),
                       ),
                       child: Column(
@@ -242,14 +259,20 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                             ),
                           Text(
                             msg.content,
-                            style: const TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 13),
+                            style: const TextStyle(
+                              color: ArewaColors.darkTextPrimary,
+                              fontSize: 13,
+                              height: 1.35,
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Align(
                             alignment: Alignment.bottomRight,
                             child: Text(
                               '${msg.createdAt.hour}:${msg.createdAt.minute.toString().padLeft(2, '0')}',
-                              style: const TextStyle(color: ArewaColors.darkTextMuted, fontSize: 9),
+                              style: const TextStyle(
+                                  color: ArewaColors.darkTextMuted,
+                                  fontSize: 9),
                             ),
                           ),
                         ],
@@ -274,39 +297,53 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   SizedBox(width: 8),
                   Text(
                     'Only group administrators can send messages',
-                    style: TextStyle(color: ArewaColors.darkTextSecondary, fontSize: 12),
+                    style: TextStyle(
+                        color: ArewaColors.darkTextSecondary, fontSize: 12),
                   ),
                 ],
               ),
             )
           else
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.sm, vertical: ArewaSpacing.xs),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: ArewaSpacing.sm, vertical: ArewaSpacing.xs),
               color: ArewaColors.darkCard,
               child: SafeArea(
                 child: Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.attach_file, color: ArewaColors.darkTextSecondary),
-                      onPressed: () {},
+                      icon: const Icon(Icons.attach_file,
+                          color: ArewaColors.darkTextSecondary),
+                      onPressed: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text(
+                                  'Attachment foundation ready for media step')),
+                        );
+                      },
                     ),
                     Expanded(
                       child: TextField(
                         controller: _textController,
-                        style: const TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 13),
+                        style: const TextStyle(
+                            color: ArewaColors.darkTextPrimary, fontSize: 13),
                         decoration: InputDecoration(
                           hintText: 'Type a message...',
-                          hintStyle: const TextStyle(color: ArewaColors.darkTextMuted),
+                          hintStyle:
+                              const TextStyle(color: ArewaColors.darkTextMuted),
                           filled: true,
                           fillColor: ArewaColors.darkBackground,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(ArewaRadius.xl),
-                            borderSide: const BorderSide(color: ArewaColors.darkBorder),
+                            borderSide:
+                                const BorderSide(color: ArewaColors.darkBorder),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(ArewaRadius.xl),
-                            borderSide: const BorderSide(color: ArewaColors.accent500),
+                            borderSide:
+                                const BorderSide(color: ArewaColors.accent500),
                           ),
                         ),
                         onSubmitted: (_) => _sendMessage(),
@@ -314,8 +351,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     ),
                     const SizedBox(width: ArewaSpacing.xs),
                     IconButton(
-                      icon: const Icon(Icons.send, color: ArewaColors.accent500),
+                      icon:
+                          const Icon(Icons.send, color: ArewaColors.accent500),
                       onPressed: _sendMessage,
+                      splashRadius: 20,
                     ),
                   ],
                 ),

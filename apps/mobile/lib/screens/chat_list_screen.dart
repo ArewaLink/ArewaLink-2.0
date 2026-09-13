@@ -192,6 +192,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
         backgroundColor: ArewaColors.primary600,
         foregroundColor: ArewaColors.accent500,
         tooltip: 'Start new chat',
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ArewaRadius.xl),
+        ),
         child: const Icon(Icons.chat_bubble_outline, size: 24),
         onPressed: () {
           Navigator.push(
@@ -203,26 +206,41 @@ class _ChatListScreenState extends State<ChatListScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(ArewaSpacing.md, ArewaSpacing.md,
-                ArewaSpacing.md, ArewaSpacing.sm),
+            padding: const EdgeInsets.fromLTRB(
+              ArewaSpacing.md,
+              ArewaSpacing.md,
+              ArewaSpacing.md,
+              ArewaSpacing.sm,
+            ),
             child: Container(
               height: 48,
               decoration: BoxDecoration(
                 color: ArewaColors.darkCard,
-                borderRadius: BorderRadius.circular(ArewaRadius.lg),
-                border: Border.all(color: ArewaColors.darkBorder),
+                borderRadius: BorderRadius.circular(ArewaRadius.xl),
+                border: Border.all(
+                  color: ArewaColors.darkBorder,
+                  width: 1,
+                ),
               ),
               child: TextField(
                 controller: _searchController,
                 style: const TextStyle(
-                    color: ArewaColors.darkTextPrimary, fontSize: 14),
+                  color: ArewaColors.darkTextPrimary,
+                  fontSize: 14,
+                ),
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search,
-                      color: ArewaColors.darkTextMuted, size: 20),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    color: ArewaColors.darkTextMuted,
+                    size: 20,
+                  ),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear,
-                              color: ArewaColors.darkTextMuted, size: 18),
+                          icon: const Icon(
+                            Icons.clear,
+                            color: ArewaColors.darkTextMuted,
+                            size: 18,
+                          ),
                           onPressed: () {
                             setState(() {
                               _searchController.clear();
@@ -233,9 +251,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       : null,
                   hintText: 'Search chats or messages...',
                   hintStyle: const TextStyle(
-                      color: ArewaColors.darkTextMuted, fontSize: 13.5),
+                    color: ArewaColors.darkTextMuted,
+                    fontSize: 13.5,
+                  ),
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  isDense: true,
                 ),
                 onChanged: (val) {
                   setState(() => _searchQuery = val.trim());
@@ -243,25 +264,29 @@ class _ChatListScreenState extends State<ChatListScreen> {
               ),
             ),
           ),
-          SizedBox(
-            height: 96,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md),
-              scrollDirection: Axis.horizontal,
-              itemCount: statusHighlights.length,
-              separatorBuilder: (_, __) =>
-                  const SizedBox(width: ArewaSpacing.sm),
-              itemBuilder: (context, index) {
-                final item = statusHighlights[index];
-                return _StatusHighlight(
-                  title: item.title,
-                  isMine: item.isMine,
-                  isOnline: item.isOnline,
-                  isMuted: item.isMuted,
-                  accentColor: item.accentColor,
-                  avatarText: item.avatarText,
-                );
-              },
+          Padding(
+            padding: const EdgeInsets.only(top: ArewaSpacing.xs),
+            child: SizedBox(
+              height: 96,
+              child: ListView.separated(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: ArewaSpacing.md),
+                scrollDirection: Axis.horizontal,
+                itemCount: statusHighlights.length,
+                separatorBuilder: (_, __) =>
+                    const SizedBox(width: ArewaSpacing.sm),
+                itemBuilder: (context, index) {
+                  final item = statusHighlights[index];
+                  return _StatusHighlight(
+                    title: item.title,
+                    isMine: item.isMine,
+                    isOnline: item.isOnline,
+                    isMuted: item.isMuted,
+                    accentColor: item.accentColor,
+                    avatarText: item.avatarText,
+                  );
+                },
+              ),
             ),
           ),
           const SizedBox(height: ArewaSpacing.sm),
@@ -311,12 +336,19 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       final item = filteredConversations[index];
                       return Container(
                         margin: const EdgeInsets.symmetric(
-                            horizontal: ArewaSpacing.md),
+                          horizontal: ArewaSpacing.md,
+                        ),
                         decoration: BoxDecoration(
                           color: item.unreadCount > 0
                               ? ArewaColors.darkCard
                               : ArewaColors.darkBackground,
                           borderRadius: BorderRadius.circular(ArewaRadius.xl),
+                          border: Border.all(
+                            color: item.unreadCount > 0
+                                ? ArewaColors.darkBorder
+                                : Colors.transparent,
+                            width: 1,
+                          ),
                         ),
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(
@@ -376,9 +408,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                     Flexible(
                                       child: Text(
                                         item.title,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: ArewaColors.darkTextPrimary,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: item.unreadCount > 0
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
                                           fontSize: 15,
                                         ),
                                         maxLines: 1,
@@ -389,11 +423,17 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                       const SizedBox(width: 6),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 5, vertical: 1),
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: ArewaColors.primary600,
                                           borderRadius:
                                               BorderRadius.circular(4),
+                                          border: Border.all(
+                                            color: ArewaColors.darkBorder,
+                                            width: 1,
+                                          ),
                                         ),
                                         child: const Text(
                                           'Group',
