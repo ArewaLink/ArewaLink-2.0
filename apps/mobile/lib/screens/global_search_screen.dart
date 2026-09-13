@@ -54,25 +54,54 @@ class _GlobalSearchScreenState extends State<GlobalSearchScreen> {
         padding: const EdgeInsets.all(ArewaSpacing.md),
         child: Column(
           children: [
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              onChanged: _onQueryChanged,
-              style: const TextStyle(color: ArewaColors.darkTextPrimary),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search, color: ArewaColors.accent500),
-                suffixIcon: _query.isEmpty ? null : IconButton(onPressed: () { _controller.clear(); _onQueryChanged(''); }, icon: const Icon(Icons.clear, color: ArewaColors.darkTextMuted), tooltip: 'Clear search'),
-                hintText: 'Search people, chats, or messages',
-                hintStyle: const TextStyle(color: ArewaColors.darkTextMuted),
-                filled: true,
-                fillColor: ArewaColors.darkCard,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(ArewaRadius.lg), borderSide: const BorderSide(color: ArewaColors.darkBorder)),
+            Container(
+              decoration: BoxDecoration(
+                color: ArewaColors.darkCard,
+                borderRadius: BorderRadius.circular(ArewaRadius.lg),
+                border: Border.all(color: ArewaColors.darkBorder),
+              ),
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                onChanged: _onQueryChanged,
+                style: const TextStyle(color: ArewaColors.darkTextPrimary),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search, color: ArewaColors.accent500),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            _controller.clear();
+                            _onQueryChanged('');
+                          },
+                          icon: const Icon(Icons.clear, color: ArewaColors.darkTextMuted),
+                          tooltip: 'Clear search',
+                        ),
+                  hintText: 'Search people, chats, or messages',
+                  hintStyle: const TextStyle(color: ArewaColors.darkTextMuted),
+                  filled: true,
+                  fillColor: ArewaColors.darkCard,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                ),
               ),
             ),
             const SizedBox(height: ArewaSpacing.lg),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator(color: ArewaColors.accent500))
+                  ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: ArewaColors.accent500),
+                          SizedBox(height: ArewaSpacing.md),
+                          Text(
+                            'Searching...',
+                            style: TextStyle(color: ArewaColors.darkTextSecondary, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    )
                   : _error != null
                       ? _SearchMessage(icon: Icons.cloud_off_outlined, text: _error!)
                       : _query.length < 2

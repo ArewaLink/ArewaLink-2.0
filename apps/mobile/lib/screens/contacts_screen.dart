@@ -837,7 +837,16 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.people_outline, size: 48, color: ArewaColors.primary600),
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: ArewaColors.primary50,
+                  borderRadius: BorderRadius.circular(ArewaRadius.xl),
+                  border: Border.all(color: ArewaColors.primary100),
+                ),
+                child: const Icon(Icons.people_outline, size: 36, color: ArewaColors.primary600),
+              ),
               const SizedBox(height: 16),
               const Text('No Contacts Yet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 6),
@@ -848,9 +857,13 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: ArewaColors.primary600),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ArewaColors.primary600,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArewaRadius.md)),
+                ),
                 icon: const Icon(Icons.person_search, color: Colors.white),
-                label: const Text('Discover People', style: TextStyle(color: Colors.white)),
+                label: const Text('Discover People', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                 onPressed: () => _tabController.animateTo(2),
               ),
             ],
@@ -859,60 +872,107 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: _contacts.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (ctx, i) {
-        final contact = _contacts[i];
-        return ListTile(
-          leading: Stack(
-            children: [
-              CircleAvatar(
-                backgroundColor: ArewaColors.primary600,
-                child: Text(
-                  contact.fullName.isNotEmpty ? contact.fullName[0] : 'U',
-                  style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold),
-                ),
-              ),
-              if (contact.isOnline)
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: ArewaColors.success,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5),
-                    ),
+    return ListView(
+      padding: const EdgeInsets.all(ArewaSpacing.md),
+      children: [
+        ..._contacts.map(
+          (contact) => Padding(
+            padding: const EdgeInsets.only(bottom: ArewaSpacing.sm),
+            child: Card(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(ArewaRadius.lg),
+                onTap: () => _showProfilePreview(contact),
+                child: Padding(
+                  padding: const EdgeInsets.all(ArewaSpacing.md),
+                  child: Row(
+                    children: [
+                      Stack(
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: ArewaColors.primary600,
+                            child: Text(
+                              contact.fullName.isNotEmpty ? contact.fullName[0] : 'U',
+                              style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold, fontSize: 18),
+                            ),
+                          ),
+                          if (contact.isOnline)
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: ArewaColors.success,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: ArewaColors.darkBackground, width: 1.5),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(width: ArewaSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    contact.fullName,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (contact.isVerified) ...[
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.verified, size: 14, color: ArewaColors.success),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '@${contact.handle}',
+                              style: const TextStyle(fontSize: 12, color: ArewaColors.darkTextSecondary),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              contact.statusMessage ?? contact.bio ?? 'Connected via ArewaLink.',
+                              style: const TextStyle(fontSize: 12, color: ArewaColors.darkTextSecondary),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: ArewaSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: contact.isOnline ? ArewaColors.primary50 : ArewaColors.darkBorder,
+                          borderRadius: BorderRadius.circular(ArewaRadius.round),
+                        ),
+                        child: Text(
+                          contact.isOnline ? 'Online' : 'Away',
+                          style: TextStyle(
+                            color: contact.isOnline ? ArewaColors.primary600 : ArewaColors.darkTextMuted,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: ArewaSpacing.xs),
+                      const Icon(Icons.chevron_right, color: ArewaColors.darkTextMuted),
+                    ],
                   ),
                 ),
-            ],
+              ),
+            ),
           ),
-          title: Row(
-            children: [
-              Text(contact.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-              if (contact.isVerified) ...[
-                const SizedBox(width: 4),
-                const Icon(Icons.verified, size: 14, color: ArewaColors.success),
-              ],
-            ],
-          ),
-          subtitle: Text(
-            contact.statusMessage ?? '@${contact.handle}',
-            style: const TextStyle(fontSize: 12, color: ArewaColors.darkTextSecondary),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: IconButton(
-            icon: const Icon(Icons.chevron_right, color: ArewaColors.darkTextMuted),
-            onPressed: () => _showProfilePreview(contact),
-          ),
-          onTap: () => _showProfilePreview(contact),
-        );
-      },
+        ),
+      ],
     );
   }
 
@@ -920,7 +980,6 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
     return ListView(
       padding: const EdgeInsets.all(ArewaSpacing.md),
       children: [
-        // Incoming
         Row(
           children: [
             Container(width: 8, height: 8, decoration: const BoxDecoration(color: ArewaColors.accent500, shape: BoxShape.circle)),
@@ -933,9 +992,18 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
         ),
         const SizedBox(height: 8),
         if (_incomingRequests.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12.0),
-            child: Text('No pending incoming requests.', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: ArewaColors.darkTextSecondary)),
+          Container(
+            padding: const EdgeInsets.all(ArewaSpacing.md),
+            margin: const EdgeInsets.only(top: ArewaSpacing.sm),
+            decoration: BoxDecoration(
+              color: ArewaColors.darkCard,
+              borderRadius: BorderRadius.circular(ArewaRadius.lg),
+              border: Border.all(color: ArewaColors.darkBorder),
+            ),
+            child: const Text(
+              'No pending incoming requests.',
+              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: ArewaColors.darkTextSecondary),
+            ),
           )
         else
           ..._incomingRequests.map(
@@ -946,8 +1014,9 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
                 child: Row(
                   children: [
                     CircleAvatar(
+                      radius: 22,
                       backgroundColor: ArewaColors.primary600,
-                      child: Text(req.fullName.isNotEmpty ? req.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500)),
+                      child: Text(req.fullName.isNotEmpty ? req.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -979,7 +1048,6 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
         const Divider(),
         const SizedBox(height: 16),
 
-        // Outgoing
         Row(
           children: [
             Container(width: 8, height: 8, decoration: const BoxDecoration(color: ArewaColors.darkTextMuted, shape: BoxShape.circle)),
@@ -992,9 +1060,18 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
         ),
         const SizedBox(height: 8),
         if (_outgoingRequests.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12.0),
-            child: Text('You have not sent any pending invitations.', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: ArewaColors.darkTextSecondary)),
+          Container(
+            padding: const EdgeInsets.all(ArewaSpacing.md),
+            margin: const EdgeInsets.only(top: ArewaSpacing.sm),
+            decoration: BoxDecoration(
+              color: ArewaColors.darkCard,
+              borderRadius: BorderRadius.circular(ArewaRadius.lg),
+              border: Border.all(color: ArewaColors.darkBorder),
+            ),
+            child: const Text(
+              'You have not sent any pending invitations.',
+              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: ArewaColors.darkTextSecondary),
+            ),
           )
         else
           ..._outgoingRequests.map(
@@ -1002,12 +1079,14 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: CircleAvatar(
+                  radius: 20,
                   backgroundColor: ArewaColors.primary600,
-                  child: Text(req.fullName.isNotEmpty ? req.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500)),
+                  child: Text(req.fullName.isNotEmpty ? req.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold)),
                 ),
                 title: Text(req.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 subtitle: Text('@${req.handle} • Pending approval', style: const TextStyle(fontSize: 11, color: ArewaColors.warning)),
                 trailing: TextButton(
+                  style: TextButton.styleFrom(foregroundColor: ArewaColors.error),
                   child: const Text('Cancel', style: TextStyle(color: ArewaColors.error, fontSize: 12)),
                   onPressed: () => _cancelRequest(req),
                 ),
@@ -1024,7 +1103,7 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
         Padding(
           padding: const EdgeInsets.fromLTRB(ArewaSpacing.md, ArewaSpacing.md, ArewaSpacing.md, ArewaSpacing.sm),
           child: Container(
-            height: 48,
+            height: 52,
             decoration: BoxDecoration(
               color: ArewaColors.darkCard,
               borderRadius: BorderRadius.circular(ArewaRadius.lg),
@@ -1034,7 +1113,7 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
               controller: _searchController,
               style: const TextStyle(color: ArewaColors.darkTextPrimary, fontSize: 14),
               decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search, color: ArewaColors.darkTextMuted, size: 20),
+                prefixIcon: const Icon(Icons.search, color: ArewaColors.accent500, size: 20),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear, color: ArewaColors.darkTextMuted),
@@ -1063,7 +1142,16 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
             padding: const EdgeInsets.all(32.0),
             child: Column(
               children: [
-                const Icon(Icons.search_off, size: 40, color: ArewaColors.darkTextMuted),
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: ArewaColors.darkCard,
+                    borderRadius: BorderRadius.circular(ArewaRadius.xl),
+                    border: Border.all(color: ArewaColors.darkBorder),
+                  ),
+                  child: const Icon(Icons.search_off, size: 32, color: ArewaColors.darkTextMuted),
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'No users found matching "${_searchController.text}".',
@@ -1086,31 +1174,59 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
                 ..._discoverableCatalog.map(
                   (user) => Card(
                     margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: ArewaColors.primary600,
-                        child: Text(user.fullName.isNotEmpty ? user.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500)),
-                      ),
-                      title: Row(
-                        children: [
-                          Text(user.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          if (user.isVerified) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.verified, size: 14, color: ArewaColors.success),
-                          ],
-                        ],
-                      ),
-                      subtitle: Text('@${user.handle} • ${user.statusMessage ?? user.bio ?? ""}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
-                      trailing: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: ArewaColors.primary600,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArewaRadius.md)),
-                        ),
-                        child: const Text('Connect', style: TextStyle(color: Colors.white, fontSize: 12)),
-                        onPressed: () => _sendConnectRequest(user),
-                      ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(ArewaRadius.lg),
                       onTap: () => _showProfilePreview(user),
+                      child: Padding(
+                        padding: const EdgeInsets.all(ArewaSpacing.md),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: ArewaColors.primary600,
+                              child: Text(user.fullName.isNotEmpty ? user.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold)),
+                            ),
+                            const SizedBox(width: ArewaSpacing.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          user.fullName,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (user.isVerified) ...[
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.verified, size: 14, color: ArewaColors.success),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '@${user.handle}',
+                                    style: const TextStyle(fontSize: 11, color: ArewaColors.darkTextSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: ArewaSpacing.sm),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: ArewaColors.primary600,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArewaRadius.md)),
+                              ),
+                              child: const Text('Connect', style: TextStyle(color: Colors.white, fontSize: 12)),
+                              onPressed: () => _sendConnectRequest(user),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1121,37 +1237,66 @@ class _ContactsScreenState extends State<ContactsScreen> with SingleTickerProvid
           Expanded(
             child: ListView.separated(
               itemCount: _searchResults.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              padding: const EdgeInsets.symmetric(horizontal: ArewaSpacing.md, vertical: ArewaSpacing.sm),
               itemBuilder: (ctx, i) {
                 final user = _searchResults[i];
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: ArewaColors.primary600,
-                    child: Text(user.fullName.isNotEmpty ? user.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500)),
-                  ),
-                  title: Row(
-                    children: [
-                      Text(user.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      if (user.isVerified) ...[
-                        const SizedBox(width: 4),
-                        const Icon(Icons.verified, size: 14, color: ArewaColors.success),
-                      ],
-                    ],
-                  ),
-                  subtitle: Text('@${user.handle}', style: const TextStyle(fontSize: 11, color: ArewaColors.darkTextSecondary)),
-                  trailing: user.status == RelationshipStatusMobile.accepted
-                      ? const Chip(label: Text('Connected', style: TextStyle(fontSize: 10, color: ArewaColors.success)))
-                      : user.status == RelationshipStatusMobile.pendingOutgoing
-                          ? const Chip(label: Text('Sent', style: TextStyle(fontSize: 10, color: ArewaColors.warning)))
-                          : ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: ArewaColors.primary600,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              ),
-                              child: const Text('Connect', style: TextStyle(color: Colors.white, fontSize: 11)),
-                              onPressed: () => _sendConnectRequest(user),
+                return Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(ArewaRadius.lg),
+                    onTap: () => _showProfilePreview(user),
+                    child: Padding(
+                      padding: const EdgeInsets.all(ArewaSpacing.md),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: ArewaColors.primary600,
+                            child: Text(user.fullName.isNotEmpty ? user.fullName[0] : 'U', style: const TextStyle(color: ArewaColors.accent500, fontWeight: FontWeight.bold)),
+                          ),
+                          const SizedBox(width: ArewaSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        user.fullName,
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (user.isVerified) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.verified, size: 14, color: ArewaColors.success),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text('@${user.handle}', style: const TextStyle(fontSize: 11, color: ArewaColors.darkTextSecondary)),
+                              ],
                             ),
-                  onTap: () => _showProfilePreview(user),
+                          ),
+                          const SizedBox(width: ArewaSpacing.sm),
+                          user.status == RelationshipStatusMobile.accepted
+                              ? const Chip(label: Text('Connected', style: TextStyle(fontSize: 10, color: ArewaColors.success)))
+                              : user.status == RelationshipStatusMobile.pendingOutgoing
+                                  ? const Chip(label: Text('Sent', style: TextStyle(fontSize: 10, color: ArewaColors.warning)))
+                                  : ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: ArewaColors.primary600,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ArewaRadius.md)),
+                                      ),
+                                      child: const Text('Connect', style: TextStyle(color: Colors.white, fontSize: 11)),
+                                      onPressed: () => _sendConnectRequest(user),
+                                    ),
+                        ],
+                      ),
+                    ),
+                  ),
                 );
               },
             ),
