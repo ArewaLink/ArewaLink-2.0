@@ -1,0 +1,121 @@
+{
+  "step": 68,
+  "title": "Backup Restore Drills, Business Continuity & Recovery Verification",
+  "contractVersion": "step68.v1",
+  "objective": "Define and validate a provider-neutral, auditable recovery process without claiming that a production recovery drill occurred.",
+  "dependencies": [
+    "Step 57: Database Scaling, Backups & Disaster Recovery",
+    "Step 64: Infrastructure, Production Environment & Deployment",
+    "Step 65: Monitoring, Alerts, Incident Response & Operational Runbooks",
+    "Step 67: Post-Launch Stabilization, QA Sign-Off & Production Gate"
+  ],
+  "canonicalRuntime": {
+    "frontendPort": 3000,
+    "apiPort": 4000,
+    "apiBase": "/api/v1",
+    "healthEndpoint": "/api/v1/health",
+    "database": "arewalink_v2_db",
+    "redis": "Redis 7"
+  },
+  "environments": ["development/local", "staging", "production"],
+  "backupScope": {
+    "authoritativeDatabase": "arewalink_v2_db",
+    "included": ["PostgreSQL application state", "migration metadata", "required configuration references", "release artifact references", "operational recovery records"],
+    "redisBoundary": "Redis runtime state is classified separately from authoritative PostgreSQL data.",
+    "legacyDatabase": "arewalink_db is prohibited and remains untouched."
+  },
+  "backupProtection": {
+    "requirements": ["access control", "approved encryption policy", "integrity metadata", "retention controls", "environment separation", "auditable access"],
+    "secretHandling": "Secrets and credentials are not embedded in this contract or backup evidence.",
+    "productionExecution": "Operator-controlled and not executed by this contract."
+  },
+  "restoreWorkflow": {
+    "prerequisites": ["authorized recovery decision", "known backup artifact", "isolated target environment", "dependency compatibility assessment", "migration state review", "configuration validation", "application artifact availability", "health and security validation plan", "safe fallback and escalation path"],
+    "databaseSteps": ["identify approved backup and target", "verify integrity and authorization", "prepare isolated target", "restore PostgreSQL state for arewalink_v2_db", "verify schema and migration compatibility", "validate representative behavior", "run application health and critical workflow checks", "record evidence and decision"],
+    "actualExecutionClaimed": false
+  },
+  "restoreVerification": {
+    "checks": ["backup identity", "source environment", "completeness", "checksum or equivalent integrity evidence", "readability", "schema compatibility", "migration compatibility", "data integrity", "health checks", "critical workflows", "security boundaries", "rollback option"],
+    "unknownOrFailedBlocksRecovery": true,
+    "resultClaimed": false
+  },
+  "databaseRecovery": {
+    "database": "arewalink_v2_db",
+    "engine": "PostgreSQL 16 as established by Step 64",
+    "requirements": ["isolated restore target", "schema and constraint verification", "index and ownership verification", "migration state verification", "application compatibility verification", "backup and fallback evidence"],
+    "productionRestoreExecuted": false
+  },
+  "redisRecoveryBoundary": {
+    "engine": "Redis 7",
+    "role": "Runtime dependency for cache, queues, rate limiting, sessions, and other contract-defined state.",
+    "requirements": ["classify rebuildable or replayable state", "verify connectivity", "verify configuration separation", "verify queue and worker behavior", "verify rate-limit safety", "verify session implications", "verify cache invalidation"],
+    "authoritativeDatabase": false,
+    "recoveryResultClaimed": false
+  },
+  "applicationRecovery": {
+    "requirements": ["traceable release artifact", "approved environment configuration", "frontend startup", "API startup", "health endpoint verification", "liveness", "readiness", "dependency health", "API availability", "database connectivity", "Redis connectivity", "critical workflow validation", "security validation", "evidence review"],
+    "healthEndpoint": "/api/v1/health",
+    "executionClaimed": false
+  },
+  "migrationCompatibility": {
+    "requirements": ["compare backup schema with artifact", "verify pending migrations", "verify constraints and indexes", "verify data-shape expectations", "verify forward compatibility", "verify rollback compatibility", "operator approval"],
+    "migrationsAutomated": false,
+    "protectedMigrations": "Migrations 033 through 048 remain untouched."
+  },
+  "configurationEnvironmentVerification": {
+    "requirements": ["development/local, staging, and production isolation", "approved environment or secret-management mechanism", "no hard-coded credentials", "no legacy database", "canonical runtime values"],
+    "secretValuesPrinted": false
+  },
+  "businessContinuityScenarios": [
+    "PostgreSQL unavailability or corruption",
+    "Redis unavailability affecting critical workflows",
+    "application startup failure after a release",
+    "migration compatibility failure or schema drift",
+    "API health failure or dependency degradation",
+    "frontend unavailability with API still available",
+    "payment or reconciliation disruption",
+    "security or privacy incident requiring containment",
+    "lost recovery artifact or failed restore verification"
+  ],
+  "drillPhases": {
+    "preparation": "Approve scope, scenario, environment, artifact, roles, and safety constraints.",
+    "backupSelectionAndIntegrity": "Identify the backup and record integrity evidence.",
+    "isolatedRestore": "Restore into an isolated target while preserving the source artifact.",
+    "serviceRecovery": "Configure and start the application against approved recovered dependencies.",
+    "validation": "Run health, migration, security, data-integrity, workflow, performance, and observability checks.",
+    "decisionAndSignOff": "Record pass, fail, conditional result, blockers, and evidence ownership.",
+    "closure": "Preserve records, perform authorized cleanup, and complete review."
+  },
+  "validationCheckpoints": ["backup identity and integrity", "environment isolation", "database schema compatibility", "migration compatibility", "Redis boundary behavior", "application startup", "health endpoint", "liveness", "readiness", "dependency health", "API availability", "database connectivity", "Redis connectivity", "authentication", "authorization", "critical workflows", "data integrity", "security", "privacy", "rollback and fallback", "evidence completeness"],
+  "evidenceRequirements": ["environment", "release artifact identity", "backup identity", "operator role", "action", "timestamp", "result", "dependency status", "validation output", "decision", "follow-up action", "integrity evidence", "restore evidence", "migration checks", "health checks", "sign-off record"],
+  "rpoRtoPolicy": {
+    "rpoTarget": "target to be defined and approved",
+    "rtoTarget": "target to be defined and approved",
+    "measurement": "required during an authorized recovery drill",
+    "evidence": "required before any RPO or RTO achievement claim",
+    "achievementClaimed": false
+  },
+  "incidentIntegration": {
+    "reference": "Step 65 observability and operations contract",
+    "lifecycle": ["detection", "triage", "escalation", "containment", "rollback", "recovery", "verification", "closure", "post-incident review"],
+    "recoveryNotVerifiedUntil": "Health and dependency checks are re-run and recorded."
+  },
+  "escalation": {
+    "triggers": ["uncertain backup integrity", "failed restore preparation", "unknown database or Redis compatibility", "unavailable health checks", "data integrity risk", "unsafe rollback", "security or privacy impact", "unassessed recovery objective"],
+    "roles": ["engineering verification", "QA verification", "security verification", "operations/release verification"],
+    "bypassAuthorization": false
+  },
+  "rollbackFallback": {
+    "requirements": ["known previous artifact or safe recovery target", "authorization", "artifact and version traceability", "database safety review", "migration compatibility", "dependency validation", "post-rollback health verification"],
+    "fallbackOptions": ["controlled degraded service", "traffic restriction", "read-only behavior", "queue protection", "last verified compatible artifact"],
+    "destructiveRecoveryWithoutApproval": false
+  },
+  "signOff": {
+    "roles": ["engineering verification", "QA verification", "security verification", "operations/release verification"],
+    "requiredRecords": ["decision", "evidence reference", "open blockers", "approval record"],
+    "unsignedRequiredRoleBlocksGreenDecision": true
+  },
+  "prohibitedActions": ["production infrastructure connection", "production database connection", "actual production restore", "production data deletion or alteration", "credential or secret modification", "infrastructure provisioning", "deployment", "app store publication", "fabricated backup result", "fabricated restore result", "fabricated RPO achievement", "fabricated RTO achievement", "fabricated telemetry", "fabricated recovery timestamp", "fabricated deployment ID", "claiming a recovery drill occurred"],
+  "currentVerificationState": "CONTRACT_DEFINED",
+  "currentVerificationStateMeaning": "The recovery process is defined and contract-testable. No production recovery drill, restore, RPO achievement, or RTO achievement is claimed."
+}

@@ -1,0 +1,76 @@
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export function testStep68BackupRestoreContinuity(): { name: string; passed: boolean; error?: string } {
+  const name = 'Step 68: Backup Restore Drills, Business Continuity & Recovery Verification';
+
+  try {
+    const contract = JSON.parse(readFileSync(new URL('../../infrastructure/backup-restore-continuity-contract.json', import.meta.url), 'utf8')) as Record<string, any>;
+    const docs = readFileSync(new URL('../../docs/BACKUP_RESTORE_BUSINESS_CONTINUITY.md', import.meta.url), 'utf8');
+
+    for (const section of ['step', 'title', 'objective', 'dependencies', 'canonicalRuntime', 'backupScope', 'backupProtection', 'restoreWorkflow', 'restoreVerification', 'databaseRecovery', 'redisRecoveryBoundary', 'applicationRecovery', 'migrationCompatibility', 'businessContinuityScenarios', 'drillPhases', 'validationCheckpoints', 'evidenceRequirements', 'rpoRtoPolicy', 'incidentIntegration', 'escalation', 'rollbackFallback', 'signOff', 'prohibitedActions', 'currentVerificationState']) {
+      if (!(section in contract)) throw new Error(`Missing Step 68 contract section: ${section}`);
+    }
+
+    if (contract.step !== 68 || contract.title !== 'Backup Restore Drills, Business Continuity & Recovery Verification') throw new Error('Step 68 identity mismatch');
+    if (contract.canonicalRuntime?.frontendPort !== 3000 || contract.canonicalRuntime?.apiPort !== 4000 || contract.canonicalRuntime?.apiBase !== '/api/v1' || contract.canonicalRuntime?.healthEndpoint !== '/api/v1/health' || contract.canonicalRuntime?.database !== 'arewalink_v2_db' || contract.canonicalRuntime?.redis !== 'Redis 7') throw new Error('Canonical runtime contract changed');
+
+    for (const dependency of ['Step 57:', 'Step 64:', 'Step 65:', 'Step 67:']) {
+      if (!contract.dependencies.some((item: string) => item.startsWith(dependency))) throw new Error(`Missing dependency: ${dependency}`);
+    }
+    for (const environment of ['development/local', 'staging', 'production']) {
+      if (!contract.environments.includes(environment)) throw new Error(`Missing environment: ${environment}`);
+    }
+    for (const requirement of ['access control', 'integrity metadata', 'retention controls', 'environment separation']) {
+      if (!contract.backupProtection.requirements.includes(requirement)) throw new Error(`Missing backup protection requirement: ${requirement}`);
+    }
+    for (const phase of ['preparation', 'backupSelectionAndIntegrity', 'isolatedRestore', 'serviceRecovery', 'validation', 'decisionAndSignOff', 'closure']) {
+      if (!contract.drillPhases?.[phase]) throw new Error(`Missing drill phase: ${phase}`);
+    }
+    for (const checkpoint of ['backup identity and integrity', 'environment isolation', 'database schema compatibility', 'migration compatibility', 'health endpoint', 'liveness', 'readiness', 'dependency health', 'API availability', 'database connectivity', 'Redis connectivity', 'data integrity', 'rollback and fallback']) {
+      if (!contract.validationCheckpoints.includes(checkpoint)) throw new Error(`Missing validation checkpoint: ${checkpoint}`);
+    }
+    for (const scenario of ['PostgreSQL unavailability or corruption', 'Redis unavailability affecting critical workflows', 'application startup failure after a release', 'migration compatibility failure or schema drift', 'API health failure or dependency degradation', 'frontend unavailability with API still available', 'payment or reconciliation disruption', 'security or privacy incident requiring containment']) {
+      if (!contract.businessContinuityScenarios.includes(scenario)) throw new Error(`Missing continuity scenario: ${scenario}`);
+    }
+    for (const evidence of ['environment', 'release artifact identity', 'backup identity', 'timestamp', 'result', 'validation output', 'decision', 'sign-off record']) {
+      if (!contract.evidenceRequirements.includes(evidence)) throw new Error(`Missing evidence requirement: ${evidence}`);
+    }
+    if (contract.rpoRtoPolicy.rpoTarget !== 'target to be defined and approved' || contract.rpoRtoPolicy.rtoTarget !== 'target to be defined and approved' || contract.rpoRtoPolicy.achievementClaimed !== false) throw new Error('RPO/RTO policy makes an unsupported claim');
+    for (const lifecycleStep of ['detection', 'triage', 'escalation', 'containment', 'rollback', 'recovery', 'verification', 'closure', 'post-incident review']) {
+      if (!contract.incidentIntegration.lifecycle.includes(lifecycleStep)) throw new Error(`Missing incident integration step: ${lifecycleStep}`);
+    }
+    for (const role of ['engineering verification', 'QA verification', 'security verification', 'operations/release verification']) {
+      if (!contract.signOff.roles.includes(role)) throw new Error(`Missing sign-off role: ${role}`);
+    }
+    if (contract.currentVerificationState !== 'CONTRACT_DEFINED' || contract.restoreWorkflow.actualExecutionClaimed || contract.restoreVerification.resultClaimed || contract.databaseRecovery.productionRestoreExecuted || contract.redisRecoveryBoundary.recoveryResultClaimed || contract.applicationRecovery.executionClaimed) throw new Error('Contract falsely claims completed recovery');
+
+    for (const phrase of ['Step 68', 'backup protection', 'backup integrity', 'restore preparation', 'database recovery', 'Redis recovery boundaries', 'application recovery', 'migration compatibility', 'business continuity', 'recovery validation', 'incident escalation', 'recovery evidence', 'operational sign-off', 'recovery policy', 'recovery procedure', 'recovery evidence', 'actual recovery execution', 'RPO', 'RTO', 'target to be defined', 'measurement required', 'evidence required', 'does not constitute proof that a production recovery drill has already been executed']) {
+      if (!docs.toLowerCase().includes(phrase.toLowerCase())) throw new Error(`Missing documentation concept: ${phrase}`);
+    }
+    for (const phrase of ['3000', '4000', '/api/v1', '/api/v1/health', 'arewalink_v2_db', 'Redis 7', 'development/local', 'staging', 'production']) {
+      if (!docs.includes(phrase)) throw new Error(`Missing canonical documentation value: ${phrase}`);
+    }
+    for (const unsupportedClaim of [
+      /(?:^|[.!?]\s+)(?:a\s+)?(?:production\s+)?recovery drill occurred(?:[.!?]|$)/i,
+      /(?:^|[.!?]\s+)(?:the\s+)?recovery completed(?:[.!?]|$)/i,
+      /(?:^|[.!?]\s+)(?:the\s+)?backup restored(?:[.!?]|$)/i,
+      /(?:^|[.!?]\s+)(?:production\s+)?recovered(?:[.!?]|$)/i,
+      /(?:^|[.!?]\s+)RPO achieved(?:[.!?]|$)/i,
+      /(?:^|[.!?]\s+)RTO achieved(?:[.!?]|$)/i,
+    ]) {
+      if (unsupportedClaim.test(docs)) throw new Error('Documentation contains an unsupported completed recovery claim');
+    }
+    if (contract.prohibitedActions.some((item: string) => !docs.toLowerCase().includes(item.toLowerCase().replace('claiming a recovery drill occurred', 'claim that a recovery drill has occurred')))) throw new Error('Prohibited recovery action is not documented');
+
+    return { name, passed: true };
+  } catch (error: any) {
+    return { name, passed: false, error: error?.message || String(error) };
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const result = testStep68BackupRestoreContinuity();
+  console.log(result.passed ? `PASS: ${result.name}` : `FAIL: ${result.name}: ${result.error || 'Unknown error'}`);
+  if (!result.passed) process.exit(1);
+}
