@@ -10,6 +10,7 @@ import 'screens/settings_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/chat_list_screen.dart';
 import 'screens/global_search_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'core/presence_lifecycle_coordinator.dart';
 
 void main() {
@@ -221,6 +222,7 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
 
   final List<String> _titles = [
     'Chats & Channels',
+    'Notifications',
     'Contacts & People',
     'Voice & Video Calls',
     'Settings & Privacy',
@@ -274,6 +276,7 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
           index: _currentIndex,
           children: [
             const ChatListScreen(),
+            const NotificationsScreen(),
             const ContactsScreen(),
             const CallsFoundationScreen(),
             SettingsScreen(
@@ -294,6 +297,11 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
             icon: Icon(Icons.chat_bubble_outline, color: ArewaColors.darkTextMuted),
             selectedIcon: Icon(Icons.chat_bubble, color: ArewaColors.primary500),
             label: 'Chats',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.notifications_none_outlined, color: ArewaColors.darkTextMuted),
+            selectedIcon: Icon(Icons.notifications, color: ArewaColors.primary500),
+            label: 'Alerts',
           ),
           NavigationDestination(
             icon: Icon(Icons.contacts_outlined, color: ArewaColors.darkTextMuted),

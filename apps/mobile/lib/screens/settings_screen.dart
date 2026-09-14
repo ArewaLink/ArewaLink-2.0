@@ -5,6 +5,7 @@ import 'edit_profile_screen.dart';
 import 'privacy_screen.dart';
 import 'sessions_screen.dart';
 import 'account_security_screen.dart';
+import 'notification_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   final ThemeMode themeMode;
@@ -217,13 +218,10 @@ class SettingsScreen extends StatelessWidget {
           context: context,
           icon: Icons.notifications_none_outlined,
           title: 'Notifications & Sounds',
-          subtitle: 'Push alerts, tones & message previews',
+          subtitle: 'Push alerts, tones & quiet hours',
           onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Notification preferences configured according to Step 04 specification.'),
-                duration: Duration(seconds: 2),
-              ),
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
             );
           },
           isDark: isDark,
