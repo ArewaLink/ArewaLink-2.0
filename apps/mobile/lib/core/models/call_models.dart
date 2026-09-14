@@ -35,6 +35,65 @@ enum MobileCallDirection {
   outgoing,
 }
 
+enum MobileCallEventSource {
+  local,
+  server,
+  resume,
+}
+
+enum MobileCallEventType {
+  initiating,
+  ringing,
+  accepted,
+  connecting,
+  connected,
+  ended,
+  declined,
+  missed,
+  busy,
+  cancelled,
+  failed,
+  timeout,
+}
+
+class MobileCallEvent {
+  final String callId;
+  final MobileCallStatus status;
+  final MobileCallDirection direction;
+  final MobileCallEndReason? endedReason;
+  final DateTime eventTime;
+  final String? failureReason;
+  final MobileCallEventSource source;
+  final bool? isMuted;
+  final bool? isVideoEnabled;
+  final bool? isSpeakerEnabled;
+
+  MobileCallEvent({
+    required this.callId,
+    required this.status,
+    this.direction = MobileCallDirection.outgoing,
+    this.endedReason,
+    DateTime? eventTime,
+    this.failureReason,
+    this.source = MobileCallEventSource.local,
+    this.isMuted,
+    this.isVideoEnabled,
+    this.isSpeakerEnabled,
+  }) : eventTime = eventTime ?? DateTime.now();
+
+  bool get isTerminal => _terminalStatuses.contains(status);
+
+  static const Set<MobileCallStatus> _terminalStatuses = {
+    MobileCallStatus.ended,
+    MobileCallStatus.declined,
+    MobileCallStatus.missed,
+    MobileCallStatus.busy,
+    MobileCallStatus.cancelled,
+    MobileCallStatus.failed,
+    MobileCallStatus.timeout,
+  };
+}
+
 class MobileCallSession {
   static const Object _sentinel = Object();
 

@@ -221,5 +221,186 @@ void main() {
       expect(find.text('Missed call'), findsOneWidget);
       expect(find.text('Fatima Bello'), findsOneWidget);
     });
+
+    test('B2 applies an outgoing lifecycle deterministically', () {
+      final controller = MobileCallController();
+      final start = DateTime.now();
+
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-outgoing', status: MobileCallStatus.initiating, eventTime: start),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-outgoing', status: MobileCallStatus.ringing, eventTime: start.add(const Duration(seconds: 1))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-outgoing', status: MobileCallStatus.accepted, eventTime: start.add(const Duration(seconds: 2))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-outgoing', status: MobileCallStatus.connecting, eventTime: start.add(const Duration(seconds: 3))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-outgoing', status: MobileCallStatus.connected, eventTime: start.add(const Duration(seconds: 4))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(
+          callId: 'b2-outgoing',
+          status: MobileCallStatus.ended,
+          endedReason: MobileCallEndReason.normal,
+          eventTime: start.add(const Duration(seconds: 5)),
+        ),
+      );
+
+      expect(controller.currentCall!.status, MobileCallStatus.ended);
+      expect(controller.currentCall!.endedReason, MobileCallEndReason.normal);
+      expect(controller.history, isEmpty);
+    });
+
+    test('B2 applies incoming lifecycle and preserves direction', () {
+      final controller = MobileCallController();
+      final start = DateTime.now();
+
+      controller.applyEvent(
+        MobileCallEvent(
+          callId: 'b2-incoming',
+          status: MobileCallStatus.ringing,
+          direction: MobileCallDirection.incoming,
+          eventTime: start,
+        ),
+      );
+      controller.applyEvent(
+        MobileCallEvent(
+          callId: 'b2-incoming',
+          status: MobileCallStatus.accepted,
+          direction: MobileCallDirection.incoming,
+          eventTime: start.add(const Duration(seconds: 1)),
+        ),
+      );
+      controller.applyEvent(
+        MobileCallEvent(
+          callId: 'b2-incoming',
+          status: MobileCallStatus.connecting,
+          direction: MobileCallDirection.incoming,
+          eventTime: start.add(const Duration(seconds: 2)),
+        ),
+      );
+      controller.applyEvent(
+        MobileCallEvent(
+          callId: 'b2-incoming',
+          status: MobileCallStatus.connected,
+          direction: MobileCallDirection.incoming,
+          eventTime: start.add(const Duration(seconds: 3)),
+        ),
+      );
+
+      expect(controller.currentCall!.direction, MobileCallDirection.incoming);
+      expect(controller.currentCall!.status, MobileCallStatus.connected);
+    });
+
+    test('B2 rejects invalid transitions and ignores stale events', () {
+      final controller = MobileCallController();
+      final base = DateTime.now();
+
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.initiating, eventTime: base),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.ringing, eventTime: base.add(const Duration(seconds: 1))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.accepted, eventTime: base.add(const Duration(seconds: 2))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.connecting, eventTime: base.add(const Duration(seconds: 3))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.connected, eventTime: base.add(const Duration(seconds: 4))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-invalid', status: MobileCallStatus.ringing, eventTime: base.subtract(const Duration(seconds: 1))),
+      );
+
+      expect(controller.currentCall!.status, MobileCallStatus.connected);
+    });
+
+    test('B2 handles duplicate and terminal idempotent events safely', () {
+      final controller = MobileCallController();
+      final start = DateTime.now();
+
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-duplicate', status: MobileCallStatus.ringing, eventTime: start),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-duplicate', status: MobileCallStatus.ringing, eventTime: start.add(const Duration(seconds: 1))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-duplicate', status: MobileCallStatus.declined, endedReason: MobileCallEndReason.declined, eventTime: start.add(const Duration(seconds: 2))),
+      );
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-duplicate', status: MobileCallStatus.declined, endedReason: MobileCallEndReason.declined, eventTime: start.add(const Duration(seconds: 3))),
+      );
+
+      expect(controller.currentCall!.status, MobileCallStatus.declined);
+      expect(controller.currentCall!.endedReason, MobileCallEndReason.declined);
+    });
+
+    test('B2 preserves terminal metadata and deduplicates history updates', () {
+      final controller = MobileCallController();
+      final start = DateTime.now();
+
+      controller.updateHistory(
+        MobileCallHistoryItem(
+          id: 'b2-hist',
+          peerId: 'peer-1',
+          peerName: 'Peer',
+          peerHandle: '@peer',
+          type: MobileCallType.audio,
+          status: MobileCallStatus.missed,
+          direction: MobileCallDirection.incoming,
+          createdAt: start,
+          durationSeconds: 0,
+        ),
+      );
+      controller.updateHistory(
+        MobileCallHistoryItem(
+          id: 'b2-hist',
+          peerId: 'peer-1',
+          peerName: 'Peer',
+          peerHandle: '@peer',
+          type: MobileCallType.audio,
+          status: MobileCallStatus.missed,
+          direction: MobileCallDirection.incoming,
+          createdAt: start.add(const Duration(minutes: 1)),
+          durationSeconds: 0,
+        ),
+      );
+
+      expect(controller.history.length, 1);
+      expect(controller.history.first.peerName, 'Peer');
+    });
+
+    test('B2 resume reconciliation seam can reconcile stale active calls', () {
+      final controller = MobileCallController();
+      final base = DateTime.now();
+
+      controller.applyEvent(
+        MobileCallEvent(callId: 'b2-resume', status: MobileCallStatus.ringing, eventTime: base),
+      );
+      controller.reconcileWithServerState(
+        MobileCallSession(
+          id: 'b2-resume',
+          conversationId: 'conversation-resume',
+          callerId: 'user-1',
+          recipientId: 'user-2',
+          callerName: 'Resume',
+          type: MobileCallType.audio,
+          status: MobileCallStatus.ended,
+          endedReason: MobileCallEndReason.normal,
+          createdAt: base,
+          endedAt: base.add(const Duration(minutes: 1)),
+        ),
+      );
+
+      expect(controller.currentCall!.status, MobileCallStatus.ended);
+    });
   });
 }
