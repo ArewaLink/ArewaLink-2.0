@@ -11,6 +11,8 @@ import 'screens/contacts_screen.dart';
 import 'screens/chat_list_screen.dart';
 import 'screens/global_search_screen.dart';
 import 'screens/notifications_screen.dart';
+import 'screens/calls_screen.dart';
+import 'core/services/call_service.dart';
 import 'core/presence_lifecycle_coordinator.dart';
 
 void main() {
@@ -204,10 +206,12 @@ class MobileShellScreen extends StatefulWidget {
 class _MobileShellScreenState extends State<MobileShellScreen> {
   int _currentIndex = 0;
   late final PresenceLifecycleCoordinator _presenceLifecycle;
+  late final MobileCallController _callController;
 
   @override
   void initState() {
     super.initState();
+    _callController = MobileCallController();
     _presenceLifecycle = PresenceLifecycleCoordinator(
       onResume: () async {},
       onPause: () async {},
@@ -216,6 +220,7 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
 
   @override
   void dispose() {
+    _callController.dispose();
     _presenceLifecycle.detach();
     super.dispose();
   }
@@ -278,7 +283,7 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
             const ChatListScreen(),
             const NotificationsScreen(),
             const ContactsScreen(),
-            const CallsFoundationScreen(),
+            CallsScreen(controller: _callController),
             SettingsScreen(
               themeMode: widget.themeMode,
               onToggleTheme: widget.onToggleTheme,
@@ -319,36 +324,6 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
             label: 'Settings',
           ),
         ],
-      ),
-    );
-  }
-}
-
-class CallsFoundationScreen extends StatelessWidget {
-  const CallsFoundationScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.call_outlined, size: 40, color: ArewaColors.primary600),
-            const SizedBox(height: 16),
-            Text(
-              'Calls',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Calling experience foundation. Full call integration pending.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-          ],
-        ),
       ),
     );
   }
