@@ -13,6 +13,7 @@ import {
   RealtimeEventEnvelopeUnion,
   RealtimeStreamId,
 } from '../../../../../packages/shared-types/src/realtime-transport.ts';
+import { validateRealtimeFrame } from './realtime.protocol.ts';
 
 const require = createRequire(import.meta.url);
 const { WebSocketServer } = require('ws') as {
@@ -156,26 +157,16 @@ export class RealtimeGateway {
   }
 
   private handleMessage(connection: GatewayConnection, raw: unknown, isBinary: boolean): void {
-    if (isBinary) {
-      this.sendError(connection, 'INVALID_FRAME', 'Binary frames are not supported.', false);
+    const validation = validateRealtimeFrame(raw, isBinary, {
+      connectionId: connection.connectionId,
+      sessionId: connection.user.sessionId,
+      deviceId: connection.user.deviceId,
+    });
+    if (!validation.valid) {
+      this.sendError(connection, validation.code, validation.message, false);
       return;
     }
-
-    let command: RealtimeCommand;
-    try {
-      const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
-      command = JSON.parse(text) as RealtimeCommand;
-    } catch {
-      this.sendError(connection, 'INVALID_FRAME', 'Frame must contain valid JSON.', false);
-      return;
-    }
-
-    if (!command || command.version !== REALTIME_PROTOCOL_VERSION || !command.commandType || !command.correlationId) {
-      this.sendError(connection, 'INVALID_COMMAND', 'Command envelope is invalid.', false);
-      return;
-    }
-
-    void this.routeCommand(connection, command);
+    void this.routeCommand(connection, validation.command);
   }
 
   private async routeCommand(connection: GatewayConnection, command: RealtimeCommand): Promise<void> {
