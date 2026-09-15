@@ -6,6 +6,7 @@ import { json } from 'express';
 import { ApiHttpModule } from './http/api.module.ts';
 import { API_PREFIX, ApiExceptionFilter } from './http/api-contracts.ts';
 import { observabilityMiddleware, observabilityLogger } from './observability.ts';
+import { RealtimeGateway } from './modules/realtime/realtime.gateway.ts';
 
 loadEnvironment();
 
@@ -16,6 +17,7 @@ const configuredApiPrefix = (process.env.API_PREFIX || API_PREFIX).replace(/\/+$
 
 export async function bootstrapApi() {
   const app = await NestFactory.create(ApiHttpModule, { bodyParser: false });
+  const realtimeGateway = new RealtimeGateway();
 
   app.setGlobalPrefix(configuredApiPrefix.replace(/^\/+/, ''));
   app.enableCors({
@@ -51,6 +53,7 @@ export async function bootstrapApi() {
   app.useGlobalFilters(new ApiExceptionFilter());
 
   await app.listen(API_PORT, API_HOST);
+  realtimeGateway.attach(app.getHttpServer());
   observabilityLogger.log({ severity: 'INFO', operation: 'api.bootstrap', outcome: 'success' });
 
   return app;
