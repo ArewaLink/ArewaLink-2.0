@@ -2,6 +2,7 @@ import { Message, MessageReaction } from './message.ts';
 import { Conversation, ConversationMember } from './conversation.ts';
 import { PresenceStatus, CallType, ConversationMemberRole, CallEndReason } from './enums.ts';
 import { BroadcastChannel, ChannelPublication, ChannelSubscription } from './channel.ts';
+import { JsonValue } from './call.ts';
 
 export interface RealtimeMessageReceivedEvent {
   message: Message;
@@ -97,7 +98,7 @@ export interface RealtimeCallSignalEvent {
   senderId: string;
   targetUserId: string;
   signalType: 'offer' | 'answer' | 'ice-candidate';
-  payload: any;
+  payload: JsonValue;
 }
 
 export interface RealtimeCallIncomingEvent {

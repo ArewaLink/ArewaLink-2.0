@@ -1,5 +1,8 @@
 import { CallType, CallStatus, CallEndReason } from './enums.ts';
 
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
 export interface CallParticipant {
   userId: string;
   role: 'caller' | 'callee';
@@ -73,7 +76,9 @@ export interface SignalCallDTO {
   callId: string;
   targetUserId: string;
   signalType: 'offer' | 'answer' | 'ice-candidate';
-  payload: any;
+  payload: JsonValue;
+  correlationId?: string;
+  idempotencyKey?: string;
 }
 
 export interface UpdateCallMediaDTO {
