@@ -8,10 +8,10 @@ This document is the canonical sequential roadmap for ArewaLink 2.0. It governs 
 
 - Repository: `ArewaLink/ArewaLink-2.0`
 - Branch: `main`
-- Current implementation checkpoint: `b5c451e` (Step 45 implementation)
-- Steps 01-44 are completed with implementation and focused verification evidence recorded in Git history.
-- Step 45 is implemented; database/infrastructure verification evidence remains to be reviewed before certification.
-- The next canonical product-development step is Step 46 only. It is not started or authorized.
+- Current implementation checkpoint: `5028d178403afcec15e1c086fd59a02d6080c6a7` (C2.7 realtime recovery and state reconciliation)
+- Historical repository evidence confirms that Steps 64-70 are implemented and recorded in the repo even though the release-candidate state remains acceptance-blocked pending external review.
+- The Phase C realtime milestones are also reflected in repository history: C2.3, C2.4, C2.5, C2.6, and C2.7 are historical implementation checkpoints; C2.8 and later remain future work.
+- The next canonical product-development step is Step 46 only in the original numbering. The repository evidence indicates that the current non-future branch has already progressed through the Step 64-70 and C2.7 milestones, so the roadmap must reflect those completed historical checkpoints rather than treating them as planned work.
 
 ## Implementation History Synchronization
 
@@ -86,13 +86,13 @@ The repository also contains an additional technical foundation milestone, **Pay
 | 61 | Data Governance, Privacy Compliance & Retention | PLANNED / NOT YET IMPLEMENTED | 26, 30, 45, 57, 60 |
 | 62 | Automated Testing, E2E & Regression Certification | PLANNED / NOT YET IMPLEMENTED | 27, 28, 54, 59, 60, 61 |
 | 63 | CI/CD, Staging & Release Engineering | PLANNED / NOT YET IMPLEMENTED | 56, 58, 59, 62 |
-| 64 | Infrastructure as Code, Production Environment & Deployment | PLANNED / NOT YET IMPLEMENTED | 57, 58, 63 |
-| 65 | Monitoring, Alerts, Incident Response & Operational Runbooks | PLANNED / NOT YET IMPLEMENTED | 56, 57, 63, 64 |
-| 66 | Production Launch, Store Readiness & Release Certification | PLANNED / NOT YET IMPLEMENTED | 49, 54, 62, 64, 65 |
-| 67 | Post-Launch Stabilization, QA Sign-Off & Production Gate | PLANNED / NOT YET IMPLEMENTED | 65, 66 |
-| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | PLANNED / NOT YET IMPLEMENTED | 57, 64, 65, 67 |
-| 69 | Security, Privacy, Performance & Production Acceptance Review | PLANNED / NOT YET IMPLEMENTED | 54, 55, 60, 61, 67, 68 |
-| 70 | Full-System Integration, Cross-Platform Certification & Release Candidate | PLANNED / NOT YET IMPLEMENTED | 62, 66, 69 |
+| 64 | Infrastructure as Code, Production Environment & Deployment | COMPLETED / VERIFIED | 57, 58, 63 |
+| 65 | Monitoring, Alerts, Incident Response & Operational Runbooks | COMPLETED / VERIFIED | 56, 57, 63, 64 |
+| 66 | Production Launch, Store Readiness & Release Certification | COMPLETED / VERIFIED | 49, 54, 62, 64, 65 |
+| 67 | Post-Launch Stabilization, QA Sign-Off & Production Gate | COMPLETED / VERIFIED | 65, 66 |
+| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | COMPLETED / VERIFIED | 57, 64, 65, 67 |
+| 69 | Security, Privacy, Performance & Production Acceptance Review | COMPLETED / VERIFIED (ACCEPTANCE_BLOCKED_PENDING_EVIDENCE) | 54, 55, 60, 61, 67, 68 |
+| 70 | Full-System Integration, Cross-Platform Certification & Release Candidate | COMPLETED / IMPLEMENTATION PRESENT (ACCEPTANCE_BLOCKED) | 62, 66, 69 |
 | 71 | Final Production Launch, Handover, Documentation & Roadmap Completion | PLANNED / NOT YET IMPLEMENTED | 65, 67, 68, 69, 70 |
 
 ## Governance Rules

@@ -176,9 +176,7 @@ export const WebApplicationShell: React.FC = () => {
 
           {/* Logo & Platform Name */}
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#0F5A38] border border-[#D4AF37]/50 flex items-center justify-center font-bold text-[#D4AF37] text-xs shadow-sm">
-              AL
-            </div>
+            <img src="/assets/branding/arewalink-logo.png" alt="ArewaLink" className="w-8 h-8 rounded-lg object-cover shadow-sm" />
             <div className="min-w-0">
               <span className="block truncate font-bold text-sm tracking-tight text-white dark:text-white">
                 ArewaLink
@@ -358,18 +356,16 @@ export const WebApplicationShell: React.FC = () => {
               <h1 className="text-lg font-bold text-white capitalize">
                 {activeTab === 'conversations'
                   ? 'Messaging & Discussions'
-                      : activeTab === 'status'
-                        ? 'Status & Stories'
-                  : activeTab === 'contacts'
-                    ? 'Contacts & Identity Directory'
-                    : activeTab === 'groups'
-                      ? 'Groups & Community Channels'
-                      : activeTab === 'calls'
-                        ? 'WebRTC Voice & Video Calls'
-                        : activeTab === 'profile' || activeTab === 'settings'
-                          ? 'Personal Account & Identity'
-                          : activeTab === 'status'
-                            ? 'Status & Stories'
+                  : activeTab === 'status'
+                    ? 'Status & Stories'
+                    : activeTab === 'contacts'
+                      ? 'Contacts & Identity Directory'
+                      : activeTab === 'groups'
+                        ? 'Groups & Community Channels'
+                        : activeTab === 'calls'
+                          ? 'WebRTC Voice & Video Calls'
+                          : activeTab === 'profile' || activeTab === 'settings'
+                            ? 'Personal Account & Identity'
                             : 'Platform Settings & Privacy'}
               </h1>
             </div>

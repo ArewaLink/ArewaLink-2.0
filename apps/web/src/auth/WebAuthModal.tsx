@@ -21,12 +21,14 @@ import { DevicePlatform } from '../../../../packages/shared-types/src/index.ts';
 export interface WebAuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSuccess?: () => void;
   defaultTab?: 'login' | 'register';
 }
 
 export const WebAuthModal: React.FC<WebAuthModalProps> = ({
   isOpen,
   onClose,
+  onSuccess,
   defaultTab = 'login',
 }) => {
   const { login, register, isLoading, error, clearError } = useAuth();
@@ -57,7 +59,11 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     });
 
     if (res.success) {
-      onClose();
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        onClose();
+      }
     } else if (res.error) {
       setLocalError(res.error);
     }
@@ -83,7 +89,11 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
     });
 
     if (res.success) {
-      onClose();
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        onClose();
+      }
     } else if (res.error) {
       setLocalError(res.error);
     }

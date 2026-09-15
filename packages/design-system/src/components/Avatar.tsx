@@ -2,7 +2,7 @@ import React from 'react';
 import { User, Users } from 'lucide-react';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
-export type AvatarStatus = 'online' | 'offline' | 'away' | 'busy';
+export type AvatarStatus = 'online' | 'offline' | 'away' | 'busy' | 'typing';
 
 export interface AvatarProps {
   src?: string;
@@ -37,6 +37,7 @@ export const Avatar: React.FC<AvatarProps> = ({
     offline: 'bg-[#677E73]',
     away: 'bg-[#F59E0B]',
     busy: 'bg-[#EF4444]',
+    typing: 'bg-[#D4AF37]',
   };
 
   const getInitials = (str?: string): string => {
