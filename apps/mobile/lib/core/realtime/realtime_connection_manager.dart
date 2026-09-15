@@ -9,6 +9,7 @@ class RealtimeConnectionManager {
   final RealtimeSocketConnector connector;
   final Duration heartbeatInterval;
   final Duration reconnectDelay;
+  final bool autoReconnect;
   final _states = StreamController<RealtimeConnectionState>.broadcast();
   final _events = StreamController<RealtimeInboundEvent>.broadcast();
   final _errors = StreamController<RealtimeTransportError>.broadcast();
@@ -20,7 +21,7 @@ class RealtimeConnectionManager {
   bool _disposed = false;
   bool _manualDisconnect = false;
 
-  RealtimeConnectionManager({MobileSessionStore? sessionStore, RealtimeSocketConnector? connector, this.heartbeatInterval = const Duration(seconds: 30), this.reconnectDelay = const Duration(seconds: 1)})
+  RealtimeConnectionManager({MobileSessionStore? sessionStore, RealtimeSocketConnector? connector, this.heartbeatInterval = const Duration(seconds: 30), this.reconnectDelay = const Duration(seconds: 1), this.autoReconnect = true})
       : sessionStore = sessionStore ?? MobileSessionStore(), connector = connector ?? connectIoRealtimeSocket;
 
   RealtimeConnectionState get state => _state;
@@ -82,7 +83,15 @@ class RealtimeConnectionManager {
     } catch (_) { _error(const RealtimeTransportError(RealtimeTransportErrorKind.malformedMessage, 'Malformed realtime message ignored')); }
   }
 
-  void _done() { unawaited(_close()); if (!_manualDisconnect && !_disposed) { _setState(RealtimeConnectionState.reconnecting); Future<void>.delayed(reconnectDelay, connect); } else if (!_disposed) _setState(RealtimeConnectionState.disconnected); }
+  void _done() {
+    unawaited(_close());
+    if (!_manualDisconnect && !_disposed && autoReconnect) {
+      _setState(RealtimeConnectionState.reconnecting);
+      Future<void>.delayed(reconnectDelay, connect);
+    } else if (!_disposed) {
+      _setState(RealtimeConnectionState.disconnected);
+    }
+  }
   Future<void> _close() async { _heartbeat?.cancel(); _heartbeat = null; await _subscription?.cancel(); _subscription = null; await _socket?.close(); _socket = null; _context = null; }
   Uri _realtimeUri(String baseUrl) { final base = Uri.parse(baseUrl); final scheme = base.scheme == 'https' ? 'wss' : 'ws'; final path = base.path.replaceFirst(RegExp(r'/api/v1/?$'), ''); return base.replace(scheme: scheme, path: '${path.isEmpty ? '' : path}/realtime', query: null, fragment: null); }
   void _setState(RealtimeConnectionState value) { if (!_disposed && _state != value) { _state = value; _states.add(value); } }

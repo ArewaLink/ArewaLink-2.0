@@ -97,7 +97,32 @@ export interface CallSignalCommandPayload {
 }
 
 export interface RecoveryResumeCommandPayload {
+  clientGeneration: number;
+  previousConnectionId?: RealtimeConnectionId;
+  lastAcceptedEventId?: RealtimeEventId;
   cursors: RealtimeCursor[];
+  reason: 'transport_disconnect' | 'app_resume' | 'session_reauthentication';
+}
+
+export type RecoveryAvailability = 'available' | 'unavailable';
+
+export interface RecoveryStateAvailability {
+  availability: RecoveryAvailability;
+  reason?: 'not_authoritative' | 'not_supported';
+}
+
+export interface RealtimeRecoverySnapshot {
+  snapshotVersion: RealtimeSequence;
+  correlationId: RealtimeCorrelationId;
+  clientGeneration: number;
+  serverConnectionId: RealtimeConnectionId;
+  sessionId: RealtimeSessionId;
+  deviceId: RealtimeDeviceId;
+  connectionState: 'connected';
+  rooms: RecoveryStateAvailability & { roomIds: string[] };
+  presence: RecoveryStateAvailability;
+  callState: RecoveryStateAvailability;
+  transientEventsRestored: false;
 }
 
 export interface ReauthenticateCommandPayload {
@@ -139,6 +164,7 @@ export type RealtimeEventType =
   | 'room:state'
   | 'room:participant-updated'
   | 'room:terminated'
+  | 'recovery:snapshot'
   | 'call:incoming'
   | 'call:ringing'
   | 'call:accepted'
@@ -181,6 +207,7 @@ export interface RealtimeEventPayloadMap {
   'room:state': RoomStatePayload;
   'room:participant-updated': RoomParticipantUpdatedPayload;
   'room:terminated': RoomTerminatedPayload;
+  'recovery:snapshot': RealtimeRecoverySnapshot;
   'call:incoming': RealtimeCallIncomingEvent;
   'call:ringing': RealtimeCallRingingEvent;
   'call:accepted': RealtimeCallAcceptedEvent;

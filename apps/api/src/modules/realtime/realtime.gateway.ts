@@ -224,7 +224,19 @@ export class RealtimeGateway {
         return;
       }
       case 'recovery:resume':
-        this.sendError(connection, 'SERVER_UNAVAILABLE', 'Recovery is not implemented in C2.4.', false, command.correlationId);
+        this.sendEvent(connection, 'recovery:snapshot', {
+          snapshotVersion: Date.now(),
+          correlationId: command.correlationId,
+          clientGeneration: command.payload.clientGeneration,
+          serverConnectionId: connection.connectionId,
+          sessionId: connection.user.sessionId,
+          deviceId: connection.user.deviceId,
+          connectionState: 'connected',
+          rooms: { availability: 'unavailable', reason: 'not_authoritative', roomIds: [] },
+          presence: { availability: 'unavailable', reason: 'not_authoritative' },
+          callState: { availability: 'unavailable', reason: 'not_authoritative' },
+          transientEventsRestored: false,
+        }, command.correlationId);
         return;
       case 'connection:reauthenticate':
         this.sendError(connection, 'AUTHENTICATION_FAILED', 'Reauthentication is not implemented in C2.4.', false, command.correlationId);

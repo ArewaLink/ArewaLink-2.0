@@ -51,6 +51,7 @@ class RealtimeProtocol {
   static const knownEvents = {
     'connection:ack', 'connection:error', 'connection:reauthenticate', 'heartbeat:ack',
     'room:joined', 'room:left', 'room:state', 'room:participant-updated', 'room:terminated',
+    'recovery:snapshot',
     'call:incoming', 'call:ringing', 'call:accepted', 'call:connecting', 'call:connected',
     'call:ended', 'call:busy', 'call:timeout', 'call:signal',
   };

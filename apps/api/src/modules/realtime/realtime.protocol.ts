@@ -93,7 +93,11 @@ export function validateRealtimeFrame(
       if (!isJsonValue(payload.payload)) return failure('INVALID_PAYLOAD', 'Signal payload must be JSON-safe.');
       break;
     case 'recovery:resume':
-      if (!Array.isArray(payload.cursors) || payload.cursors.length === 0 || payload.cursors.some((cursor) => !isCursor(cursor))) return failure('INVALID_PAYLOAD', 'Recovery cursors are invalid.');
+      if (typeof payload.clientGeneration !== 'number' || !Number.isSafeInteger(payload.clientGeneration) || payload.clientGeneration < 0) return failure('INVALID_PAYLOAD', 'Recovery generation is invalid.');
+      if (payload.previousConnectionId !== undefined && !boundedString(payload.previousConnectionId, REALTIME_MAX_IDENTIFIER_LENGTH)) return failure('INVALID_PAYLOAD', 'Previous connection ID is invalid.');
+      if (payload.lastAcceptedEventId !== undefined && !boundedString(payload.lastAcceptedEventId, REALTIME_MAX_IDENTIFIER_LENGTH)) return failure('INVALID_PAYLOAD', 'Last event ID is invalid.');
+      if (payload.reason !== 'transport_disconnect' && payload.reason !== 'app_resume' && payload.reason !== 'session_reauthentication') return failure('INVALID_PAYLOAD', 'Recovery reason is invalid.');
+      if (!Array.isArray(payload.cursors) || payload.cursors.some((cursor) => !isCursor(cursor))) return failure('INVALID_PAYLOAD', 'Recovery cursors are invalid.');
       break;
     case 'connection:reauthenticate':
       if (!boundedString(payload.accessToken, REALTIME_MAX_IDENTIFIER_LENGTH)) return failure('INVALID_PAYLOAD', 'Access token is invalid.');
