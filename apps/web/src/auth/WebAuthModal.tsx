@@ -104,7 +104,7 @@ export const WebAuthModal: React.FC<WebAuthModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title="ArewaLink Identity & Authentication"
-      size="md"
+      maxWidth="md"
     >
       <div className="space-y-4">
         {/* Mode Selector Tabs */}
