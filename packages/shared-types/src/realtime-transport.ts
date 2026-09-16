@@ -18,6 +18,12 @@ import {
 
 export const REALTIME_PROTOCOL_VERSION = 1 as const;
 
+export type JsonSerializable<T> =
+  T extends string | number | boolean | null ? T :
+  T extends readonly (infer TItem)[] ? JsonSerializable<TItem>[] :
+  T extends object ? { [TKey in keyof T]: JsonSerializable<Exclude<T[TKey], undefined>> | Extract<T[TKey], undefined> } :
+  never;
+
 export type RealtimeUserId = string;
 export type RealtimeSessionId = string;
 export type RealtimeDeviceId = string;
@@ -38,7 +44,7 @@ export interface RealtimeCursor {
   sequence: RealtimeSequence;
 }
 
-export interface RealtimeEventEnvelope<TEventType extends string, TPayload extends JsonValue> {
+export interface RealtimeEventEnvelope<TEventType extends string, TPayload> {
   version: typeof REALTIME_PROTOCOL_VERSION;
   eventId: RealtimeEventId;
   eventType: TEventType;
@@ -50,7 +56,7 @@ export interface RealtimeEventEnvelope<TEventType extends string, TPayload exten
   sessionId: RealtimeSessionId;
   deviceId: RealtimeDeviceId;
   roomId?: string;
-  payload: TPayload;
+  payload: JsonSerializable<TPayload>;
 }
 
 export interface ConnectionAckPayload {
@@ -129,12 +135,12 @@ export interface ReauthenticateCommandPayload {
   accessToken: string;
 }
 
-export interface RealtimeCommandBase<TCommandType extends string, TPayload extends JsonValue> {
+export interface RealtimeCommandBase<TCommandType extends string, TPayload> {
   version: typeof REALTIME_PROTOCOL_VERSION;
   commandType: TCommandType;
   correlationId: RealtimeCorrelationId;
   idempotencyKey?: RealtimeIdempotencyKey;
-  payload: TPayload;
+  payload: JsonSerializable<TPayload>;
 }
 
 export type HeartbeatCommand = RealtimeCommandBase<'heartbeat', Record<string, never>>;

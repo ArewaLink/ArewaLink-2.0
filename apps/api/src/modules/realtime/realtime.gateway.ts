@@ -101,7 +101,10 @@ export class RealtimeGateway {
       connection.socket.close(1001, 'Gateway shutting down');
     }
     this.connections.clear();
-    return new Promise((resolve) => this.server?.close(() => resolve()) || resolve());
+    return new Promise((resolve) => {
+      if (this.server) this.server.close(() => resolve());
+      else resolve();
+    });
   }
 
   getConnection(connectionId: string): GatewayConnection | undefined {
@@ -162,7 +165,7 @@ export class RealtimeGateway {
       sessionId: connection.user.sessionId,
       deviceId: connection.user.deviceId,
     });
-    if (!validation.valid) {
+    if (validation.valid === false) {
       this.sendError(connection, validation.code, validation.message, false);
       return;
     }
@@ -242,7 +245,7 @@ export class RealtimeGateway {
         this.sendError(connection, 'AUTHENTICATION_FAILED', 'Reauthentication is not implemented in C2.4.', false, command.correlationId);
         return;
       default:
-        this.sendError(connection, 'INVALID_COMMAND', 'Unknown command.', false, command.correlationId);
+        this.sendError(connection, 'INVALID_COMMAND', 'Unknown command.', false);
     }
   }
 

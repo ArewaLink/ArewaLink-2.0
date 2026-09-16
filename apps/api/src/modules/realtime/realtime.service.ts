@@ -21,6 +21,7 @@ import {
   PresenceHeartbeatPayload,
   PresenceHeartbeatResult,
   PresenceSubscriptionResult,
+  PresenceState,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { InMemoryPresenceRepository, PresenceRepository, PostgresPresenceRepository } from './presence.repository.ts';
@@ -58,7 +59,7 @@ export class RealtimeService {
   private userToSockets: Map<string, Set<string>> = new Map(); // userId -> Set<socketId>
   private roomSubscriptions: Map<string, Set<string>> = new Map(); // roomId -> Set<socketId>
   private eventListeners: Map<string, Set<(payload: any) => void>> = new Map();
-  private presenceState: Map<string, { status: PresenceStatus; lastSeenAt: string }> = new Map();
+  private presenceState: Map<string, PresenceState> = new Map();
   private typingIndicators: Map<string, TypingState> = new Map(); // "convId:userId" -> TypingState
   private store: AuthStore;
   private presenceRepository: PresenceRepository;
@@ -191,8 +192,10 @@ export class RealtimeService {
     // If first connection for this user across all devices, transition to ONLINE
     if (isFirstConnection) {
       this.presenceState.set(userId, {
+        userId,
         status: PresenceStatus.ONLINE,
         lastSeenAt: now,
+        authoritativeAt: now,
       });
 
       this.broadcastPresenceChange(userId, PresenceStatus.ONLINE, now);
@@ -241,8 +244,10 @@ export class RealtimeService {
 
         // All devices for this user have disconnected -> transition to OFFLINE
         this.presenceState.set(userId, {
+          userId,
           status: PresenceStatus.OFFLINE,
           lastSeenAt: now,
+          authoritativeAt: now,
         });
 
         this.broadcastPresenceChange(userId, PresenceStatus.OFFLINE, now);
@@ -406,13 +411,20 @@ export class RealtimeService {
   public getUserPresence(
     targetUserId: string,
     observerUserId: string = targetUserId
-  ): { status: PresenceStatus; lastSeenAt?: string | null } {
+  ): PresenceState {
     const raw = this.presenceState.get(targetUserId) || {
+      userId: targetUserId,
       status: PresenceStatus.OFFLINE,
       lastSeenAt: new Date(0).toISOString(),
+      authoritativeAt: new Date(0).toISOString(),
     };
-
-    return this.store.getUserPresenceFiltered(targetUserId, observerUserId, raw);
+    const filtered = this.store.getUserPresenceFiltered(targetUserId, observerUserId, raw);
+    return {
+      userId: targetUserId,
+      status: filtered.status,
+      lastSeenAt: filtered.lastSeenAt ?? null,
+      authoritativeAt: raw.authoritativeAt,
+    };
   }
 
   // ============================================================================

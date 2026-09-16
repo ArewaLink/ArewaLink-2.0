@@ -147,7 +147,11 @@ const commands: RealtimeCommand[] = [
     version: PROTOCOL_VERSION,
     commandType: 'recovery:resume',
     correlationId: 'corr_recovery',
-    payload: { cursors },
+    payload: {
+      clientGeneration: 1,
+      cursors,
+      reason: 'app_resume',
+    },
   },
   {
     version: PROTOCOL_VERSION,

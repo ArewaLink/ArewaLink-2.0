@@ -5,6 +5,7 @@ import {
   REALTIME_MAX_IDENTIFIER_LENGTH,
   REALTIME_MAX_PAYLOAD_BYTES,
   validateRealtimeFrame,
+  ProtocolValidationFailure,
 } from '../../apps/api/src/modules/realtime/realtime.protocol.ts';
 
 const identity = {
@@ -28,12 +29,17 @@ function frame(command: Record<string, unknown>): string {
 
 function expectFailure(raw: unknown, code: string, isBinary = false): void {
   const result = validateRealtimeFrame(raw, isBinary, identity);
-  assert(!result.valid && result.code === code, `Expected ${code}, got ${result.valid ? 'valid' : result.code}`);
+  if (result.valid === true) throw new Error(`Expected ${code}, got valid`);
+  const failure: ProtocolValidationFailure = result;
+  assert(failure.code === code, `Expected ${code}, got ${failure.code}`);
 }
 
 function expectValid(raw: string): void {
   const result = validateRealtimeFrame(raw, false, identity);
-  assert(result.valid, `Expected valid command, got ${result.valid ? 'valid' : result.code}`);
+  if (result.valid === false) {
+    const failure: ProtocolValidationFailure = result;
+    throw new Error(`Expected valid command, got ${failure.code}`);
+  }
 }
 
 function main(): void {
