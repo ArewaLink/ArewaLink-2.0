@@ -800,7 +800,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                   </Button>
                   <Button
                     size="sm"
-                    variant="danger"
+                    variant="destructive"
                     onClick={handleLeaveGroup}
                     disabled={(isOwner && members.length > 1 && !transferTargetId) || isActionLoading}
                   >
@@ -828,7 +828,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                   </Button>
                   <Button
                     size="sm"
-                    variant="danger"
+                    variant="destructive"
                     onClick={handleDisbandGroup}
                     disabled={isActionLoading}
                   >

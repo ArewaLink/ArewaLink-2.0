@@ -1142,7 +1142,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     Forward ({selectedMessageIds.length})
                   </Button>
                   <Button
-                    variant="danger"
+                    variant="destructive"
                     size="sm"
                     leftIcon={<Trash2 className="w-3.5 h-3.5" />}
                     onClick={handleBatchDelete}

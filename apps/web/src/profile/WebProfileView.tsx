@@ -32,6 +32,7 @@ import {
   Button,
   Input,
   Card,
+  CardHeader,
   ConfirmDialog,
   Divider,
 } from '../../../../packages/design-system/src/index.ts';
@@ -361,9 +362,11 @@ export const WebProfileView: React.FC = () => {
           {/* 1. PROFILE DETAILS */}
           {activeSection === 'profile' && (
             <Card
-              title="Personal Identity & Profile"
-              subtitle="Manage your public information visible across chats and contact cards"
             >
+              <CardHeader
+                title="Personal Identity & Profile"
+                subtitle="Manage your public information visible across chats and contact cards"
+              />
               <form onSubmit={handleSaveProfile} className="space-y-4 pt-2">
                 <Input
                   label="Display Name"
@@ -379,7 +382,7 @@ export const WebProfileView: React.FC = () => {
                   value={statusMessage}
                   onChange={(e) => setStatusMessage(e.target.value)}
                   placeholder="e.g. Working on a project in Kano 💻"
-                  helperText="Short status visible on contact lists and profiles (max 160 chars)"
+                  hint="Short status visible on contact lists and profiles (max 160 chars)"
                   fullWidth
                 />
 
@@ -390,7 +393,7 @@ export const WebProfileView: React.FC = () => {
                   multiline
                   rows={3}
                   placeholder="Share a short introduction with other community members..."
-                  helperText={`${bio.length}/300 characters`}
+                  hint={`${bio.length}/300 characters`}
                   fullWidth
                 />
 
@@ -399,7 +402,7 @@ export const WebProfileView: React.FC = () => {
                   value={avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
                   placeholder="https://example.com/avatar.jpg"
-                  helperText="Direct image link or leave blank to use your name initials"
+                  hint="Direct image link or leave blank to use your name initials"
                   fullWidth
                 />
 
@@ -421,9 +424,11 @@ export const WebProfileView: React.FC = () => {
           {/* 2. PRIVACY & VISIBILITY */}
           {activeSection === 'privacy' && (
             <Card
-              title="Privacy Foundation & Visibility"
-              subtitle="Control who can see your personal contact details, presence, and activity"
             >
+              <CardHeader
+                title="Privacy Foundation & Visibility"
+                subtitle="Control who can see your personal contact details, presence, and activity"
+              />
               <div className="space-y-5 pt-2">
                 {/* Privacy Callout */}
                 <div className="p-3.5 rounded-xl bg-[#0F1411] border border-[#24322B] flex items-start gap-3">
@@ -575,9 +580,11 @@ export const WebProfileView: React.FC = () => {
           {/* 3. APP PREFERENCES & LANGUAGE */}
           {activeSection === 'preferences' && (
             <Card
-              title="Application Preferences & Appearance"
-              subtitle="Personalize your theme, language, and notification behavior"
             >
+              <CardHeader
+                title="Application Preferences & Appearance"
+                subtitle="Personalize your theme, language, and notification behavior"
+              />
               <div className="space-y-5 pt-2">
                 {/* Theme Mode */}
                 <div className="space-y-2">
@@ -703,9 +710,11 @@ export const WebProfileView: React.FC = () => {
           {/* 4. ACTIVE SESSIONS & DEVICES */}
           {activeSection === 'sessions' && (
             <Card
-              title="Active Multi-Device Sessions"
-              subtitle="Manage all phones, computers, and tablets currently authenticated to your account"
             >
+              <CardHeader
+                title="Active Multi-Device Sessions"
+                subtitle="Manage all phones, computers, and tablets currently authenticated to your account"
+              />
               <div className="space-y-4 pt-2">
                 <div className="flex items-center justify-between text-xs text-[#9AAFA5] pb-2 border-b border-[#24322B]">
                   <span>Connected Devices ({activeSessions.length})</span>
@@ -774,9 +783,11 @@ export const WebProfileView: React.FC = () => {
           {/* 5. PASSWORD & CRYPTOGRAPHIC SECURITY */}
           {activeSection === 'security' && (
             <Card
-              title="Password & Cryptographic Security"
-              subtitle="Update your PBKDF2-SHA512 password and view encryption integrity"
             >
+              <CardHeader
+                title="Password & Cryptographic Security"
+                subtitle="Update your PBKDF2-SHA512 password and view encryption integrity"
+              />
               <div className="space-y-6 pt-2">
                 {/* Change Password Form */}
                 <form onSubmit={handleChangePassword} className="space-y-4">
@@ -869,9 +880,11 @@ export const WebProfileView: React.FC = () => {
           {/* 6. ACCOUNT MANAGEMENT (DEACTIVATION / DELETION) */}
           {activeSection === 'management' && (
             <Card
-              title="Account Management Foundation"
-              subtitle="Safely manage account lifecycle, temporary deactivations, or permanent deletion"
             >
+              <CardHeader
+                title="Account Management Foundation"
+                subtitle="Safely manage account lifecycle, temporary deactivations, or permanent deletion"
+              />
               <div className="space-y-6 pt-2">
                 {/* Deactivation Box */}
                 <div className="p-4 rounded-xl bg-[#0F1411] border border-[#24322B] space-y-3">
@@ -933,9 +946,9 @@ export const WebProfileView: React.FC = () => {
           await logout(false);
         }}
         title="Sign Out of ArewaLink"
-        description="Are you sure you want to sign out of this browser device?"
+        message="Are you sure you want to sign out of this browser device?"
         confirmText="Sign Out"
-        variant="destructive"
+        variant="danger"
       />
 
       {/* Revoke All Sessions Dialog */}
@@ -948,9 +961,9 @@ export const WebProfileView: React.FC = () => {
           triggerFeedback(`Revoked ${res.count} other sessions successfully.`, 'success');
         }}
         title="Revoke All Other Sessions?"
-        description="This will immediately invalidate access tokens on all your connected devices except this current session."
+        message="This will immediately invalidate access tokens on all your connected devices except this current session."
         confirmText="Revoke All Others"
-        variant="destructive"
+        variant="danger"
       />
 
       {/* Deactivate Account Modal */}

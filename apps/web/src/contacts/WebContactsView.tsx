@@ -616,7 +616,7 @@ export const WebContactsView: React.FC = () => {
                         </Badge>
                       )}
                       {userResult.relationshipStatus === RelationshipStatus.BLOCKED && (
-                        <Badge variant="destructive" size="sm">
+                        <Badge variant="error" size="sm">
                           Blocked
                         </Badge>
                       )}
@@ -771,7 +771,7 @@ export const WebContactsView: React.FC = () => {
                       : selectedUser.relationshipStatus === RelationshipStatus.PENDING_OUTGOING
                       ? 'warning'
                       : selectedUser.relationshipStatus === RelationshipStatus.BLOCKED
-                      ? 'destructive'
+                      ? 'error'
                       : 'neutral'
                   }
                   size="sm"

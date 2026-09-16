@@ -26,6 +26,7 @@ import {
   Avatar,
   Badge,
   Card,
+  CardHeader,
   ConfirmDialog,
 } from '../../packages/design-system/src/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -292,9 +293,11 @@ export const AuthIdentityExplorer: React.FC = () => {
       {activeSubTab === 'privacy-settings' && user && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card
-            title="Privacy & Visibility Matrix (Step 04)"
-            subtitle="Server-enforced visibility rules with mutual reciprocity"
           >
+            <CardHeader
+              title="Privacy & Visibility Matrix (Step 04)"
+              subtitle="Server-enforced visibility rules with mutual reciprocity"
+            />
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-xl bg-[#0F1411] border border-[#24322B] space-y-2">
                 <div className="text-[10px] font-mono text-[#D4AF37] uppercase">Current Privacy Record</div>
@@ -313,9 +316,11 @@ export const AuthIdentityExplorer: React.FC = () => {
           </Card>
 
           <Card
-            title="Account Settings & Lifecycle (Step 04)"
-            subtitle="App preferences, PBKDF2 password updates, deactivation, and 30-day deletion"
           >
+            <CardHeader
+              title="Account Settings & Lifecycle (Step 04)"
+              subtitle="App preferences, PBKDF2 password updates, deactivation, and 30-day deletion"
+            />
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-xl bg-[#0F1411] border border-[#24322B] space-y-2">
                 <div className="text-[10px] font-mono text-[#D4AF37] uppercase">Account Preferences</div>
@@ -341,9 +346,11 @@ export const AuthIdentityExplorer: React.FC = () => {
       {/* 2. DEVICE SESSIONS TAB */}
       {activeSubTab === 'sessions' && (
         <Card
-          title="Multi-Device Session Management (PostgreSQL `device_sessions` Table)"
-          subtitle="Tracks concurrent mobile, web, and desktop sessions with token hashes and last active heartbeats."
         >
+          <CardHeader
+            title="Multi-Device Session Management (PostgreSQL `device_sessions` Table)"
+            subtitle="Tracks concurrent mobile, web, and desktop sessions with token hashes and last active heartbeats."
+          />
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-[#9AAFA5] pb-2 border-b border-[#24322B]">
               <span>Active Sessions ({activeSessions.length})</span>

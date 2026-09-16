@@ -126,7 +126,7 @@ export const DeleteMessageModal: React.FC<DeleteMessageModalProps> = ({
             Cancel
           </Button>
           <Button
-            variant="danger"
+            variant="destructive"
             size="sm"
             onClick={handleDeleteSubmit}
             disabled={isSubmitting}

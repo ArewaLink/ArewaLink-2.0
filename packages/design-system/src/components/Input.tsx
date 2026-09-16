@@ -33,7 +33,7 @@ export const Input = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, In
     const baseInputStyles =
       'w-full bg-[#161E1A] dark:bg-[#161E1A] text-[#F0F4F2] placeholder-[#677E73] text-sm rounded-lg border transition-all duration-150 outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed';
 
-    if (props.multiline) {
+    if (props.multiline === true) {
       const {
         label,
         hint,
