@@ -672,9 +672,9 @@ export const MobileProfileView: React.FC = () => {
           await logout();
         }}
         title="Sign Out?"
-        description="Are you sure you want to sign out?"
+        message="Are you sure you want to sign out?"
         confirmText="Sign Out"
-        variant="destructive"
+        variant="danger"
       />
 
       {/* Mobile Deactivate Modal */}
