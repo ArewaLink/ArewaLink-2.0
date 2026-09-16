@@ -1,8 +1,6 @@
 import { AuthStore } from '../auth/auth.store.ts';
 import { InMemoryProfileIdentityRepository, ProfileIdentityRepository } from '../profiles/profile.repository.ts';
 import {
-  ApiErrorEnvelope,
-  ApiResponseEnvelope,
   BusinessCatalogItem,
   BusinessPage,
   BusinessPageListQuery,
@@ -11,12 +9,11 @@ import {
   CreateBusinessPageDTO,
   CreateCatalogItemDTO,
   CreateServiceProfileDTO,
-  ProfileVisibility,
-  RelationshipStatus,
   UpdateBusinessPageDTO,
   UpdateCatalogItemDTO,
   UpdateServiceProfileDTO,
-} from '../../../../../packages/shared-types/src/index.ts';
+} from '../../../../../packages/shared-types/src/business-page.ts';
+import { ApiErrorEnvelope, ApiResponseEnvelope, ProfileVisibility, RelationshipStatus } from '../../../../../packages/shared-types/src/index.ts';
 import { BusinessPageRepository, InMemoryBusinessPageRepository } from './business-page.repository.ts';
 
 export class BusinessPageService {

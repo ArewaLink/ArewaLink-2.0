@@ -2,13 +2,13 @@ import { AuthStore } from '../auth/auth.store.ts';
 import { GlobalSearchQuery, GlobalSearchResponse } from '../../../../../packages/shared-types/src/index.ts';
 
 export interface SearchRepository {
-    search(callerId: string, query: GlobalSearchQuery): GlobalSearchResponse | Promise<GlobalSearchResponse>;
+    search(callerId: string, query: GlobalSearchQuery): Promise<GlobalSearchResponse>;
 }
 
 export class InMemorySearchRepository implements SearchRepository {
     constructor(private store: AuthStore = AuthStore.getInstance()) { }
 
-    search(callerId: string, query: GlobalSearchQuery): GlobalSearchResponse {
+    async search(callerId: string, query: GlobalSearchQuery): Promise<GlobalSearchResponse> {
         const result = this.store.globalSearch(
             callerId,
             query.query,

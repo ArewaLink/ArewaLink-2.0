@@ -1,10 +1,8 @@
 import {
   ApiErrorEnvelope,
   ApiResponseEnvelope,
-  BusinessCatalogItem,
-  BusinessPage,
-  BusinessServiceProfile,
 } from '../../../../../packages/shared-types/src/index.ts';
+import { BusinessCatalogItem, BusinessPage, BusinessServiceProfile } from '../../../../../packages/shared-types/src/business-page.ts';
 import {
   AddCartItemDTO,
   CreateOrderDTO,

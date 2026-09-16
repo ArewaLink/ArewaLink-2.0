@@ -16,18 +16,18 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     const memberId = 'a2222222-2222-4222-8222-222222222222';
     const outsiderId = 'a3333333-3333-4333-8333-333333333333';
 
-    const normalizedSearch = service.search(memberId, { query: '  AMINA  ', scope: 'users', limit: 5, offset: 0 });
+    const normalizedSearch = await service.search(memberId, { query: '  AMINA  ', scope: 'users', limit: 5, offset: 0 });
     if (!normalizedSearch.success || normalizedSearch.data?.results.length === 0) {
       throw new Error('Search query normalization should yield user results');
     }
 
-    const exactMatchResults = service.search(memberId, { query: 'amina_yusuf', scope: 'users', limit: 10, offset: 0 });
+    const exactMatchResults = await service.search(memberId, { query: 'amina_yusuf', scope: 'users', limit: 10, offset: 0 });
     if (!exactMatchResults.success || !exactMatchResults.data?.results.some((result) => result.kind === 'user' && result.user.handle.toLowerCase() === 'amina_yusuf')) {
       throw new Error('Exact-handle matches should be available in the search results');
     }
 
-    const first = service.search(memberId, { query: 'amina', scope: 'users', limit: 5, offset: 0 });
-    const second = service.search(memberId, { query: 'amina', scope: 'users', limit: 5, offset: 0 });
+    const first = await service.search(memberId, { query: 'amina', scope: 'users', limit: 5, offset: 0 });
+    const second = await service.search(memberId, { query: 'amina', scope: 'users', limit: 5, offset: 0 });
     if (!first.success || !second.success) {
       throw new Error('Deterministic search requests should succeed');
     }
@@ -35,8 +35,11 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
       throw new Error('Search ranking should be deterministic for identical inputs');
     }
 
-    const invalidQuery = service.search(ownerId, { query: 'x' });
-    if (invalidQuery.success || invalidQuery.statusCode !== 400) {
+    const invalidQuery = await service.search(ownerId, { query: 'x' });
+    if (invalidQuery.success) {
+      throw new Error('Search should reject short/invalid queries');
+    }
+    if (invalidQuery.statusCode !== 400) {
       throw new Error('Search should reject short/invalid queries');
     }
 
@@ -63,8 +66,11 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
       throw new Error('Unauthenticated recommendations request should be rejected');
     }
 
-    const emptyQuery = service.search(memberId, { query: '', scope: 'users', limit: 5, offset: 0 });
-    if (emptyQuery.success || emptyQuery.statusCode !== 400) {
+    const emptyQuery = await service.search(memberId, { query: '', scope: 'users', limit: 5, offset: 0 });
+    if (emptyQuery.success) {
+      throw new Error('Empty search query should be rejected');
+    }
+    if (emptyQuery.statusCode !== 400) {
       throw new Error('Empty search query should be rejected');
     }
 

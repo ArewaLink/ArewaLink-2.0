@@ -11,7 +11,7 @@ import {
   UpdateBusinessPageDTO,
   UpdateCatalogItemDTO,
   UpdateServiceProfileDTO,
-} from '../../../../../packages/shared-types/src/index.ts';
+} from '../../../../../packages/shared-types/src/business-page.ts';
 
 export interface BusinessPageRepository {
   createPage(ownerId: string, dto: CreateBusinessPageDTO): Promise<BusinessPage>;

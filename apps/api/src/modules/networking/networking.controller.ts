@@ -12,7 +12,7 @@ export class NetworkingController {
    */
   async discover(header: any, filters: DiscoveryFilters = {}): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.discoverProfiles(auth.user!.userId, filters);
   }
 
@@ -21,7 +21,7 @@ export class NetworkingController {
    */
   async sendRequest(header: any, input: SendNetworkingRequestDto): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.sendRequest(auth.user!.userId, input.recipientId, input.identityType);
   }
 
@@ -30,7 +30,7 @@ export class NetworkingController {
    */
   async acceptRequest(header: any, connectionId: string): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.acceptRequest(auth.user!.userId, connectionId);
   }
 
@@ -39,7 +39,7 @@ export class NetworkingController {
    */
   async rejectRequest(header: any, connectionId: string): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.rejectRequest(auth.user!.userId, connectionId);
   }
 
@@ -48,7 +48,7 @@ export class NetworkingController {
    */
   async cancelRequest(header: any, connectionId: string): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.cancelRequest(auth.user!.userId, connectionId);
   }
 
@@ -57,7 +57,7 @@ export class NetworkingController {
    */
   async removeConnection(header: any, connectionId: string): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.removeConnection(auth.user!.userId, connectionId);
   }
 
@@ -66,7 +66,7 @@ export class NetworkingController {
    */
   async getIncomingRequests(header: any, limit?: number, offset?: number): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.getIncomingRequests(auth.user!.userId, limit, offset);
   }
 
@@ -75,7 +75,7 @@ export class NetworkingController {
    */
   async getOutgoingRequests(header: any, limit?: number, offset?: number): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.getOutgoingRequests(auth.user!.userId, limit, offset);
   }
 
@@ -84,7 +84,7 @@ export class NetworkingController {
    */
   async getConnections(header: any, limit?: number, offset?: number): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.getConnections(auth.user!.userId, limit, offset);
   }
 
@@ -93,7 +93,7 @@ export class NetworkingController {
    */
   async getRecommendations(header: any, filters: Record<string, any> = {}): Promise<any> {
     const auth = await AuthGuard.authenticate(header);
-    if (!auth.success) return auth;
+    if (!auth.authenticated || !auth.user) return auth.error;
     return this.service.getRecommendations(auth.user!.userId, filters);
   }
 }

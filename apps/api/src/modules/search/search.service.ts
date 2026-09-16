@@ -21,17 +21,10 @@ export class SearchService {
         }
     }
 
-    public search(callerId: string, query: GlobalSearchQuery):
-        | { success: true; data: GlobalSearchResponse }
-        | { success: false; error: string; statusCode: number }
-        | Promise<{ success: true; data: GlobalSearchResponse } | { success: false; error: string; statusCode: number }> {
+    public async search(callerId: string, query: GlobalSearchQuery):
+        Promise<{ success: true; data: GlobalSearchResponse } | { success: false; error: string; statusCode: number }> {
         try {
-            const result = this.repository.search(callerId, query);
-            if (result instanceof Promise) {
-                return result
-                    .then((data) => ({ success: true as const, data }))
-                    .catch((error: any) => ({ success: false as const, error: error?.message || 'Search failed', statusCode: error?.statusCode || 400 }));
-            }
+            const result = await this.repository.search(callerId, query);
             return { success: true, data: result };
         } catch (error: any) {
             return { success: false, error: error?.message || 'Search failed', statusCode: error?.statusCode || 400 };

@@ -13,13 +13,13 @@ export async function testGlobalSearchFoundation(): Promise<{ name: string; pass
         const memberId = 'a2222222-2222-4222-8222-222222222222';
         const outsiderId = 'a3333333-3333-4333-8333-333333333333';
 
-        const userResults = service.search(memberId, { query: 'amina', scope: 'users' });
+        const userResults = await service.search(memberId, { query: 'amina', scope: 'users' });
         if (!userResults.success || !userResults.data?.results.some((result) => result.kind === 'user')) {
             return { name, passed: false, error: 'Expected privacy-aware user search result' };
         }
 
         store.blockUser(ownerId, outsiderId);
-        const blockedResults = service.search(outsiderId, { query: 'amina', scope: 'users' });
+        const blockedResults = await service.search(outsiderId, { query: 'amina', scope: 'users' });
         if (!blockedResults.success || blockedResults.data?.results.some((result) => result.kind === 'user' && result.user.userId === ownerId)) {
             return { name, passed: false, error: 'Blocked user was discoverable through search' };
         }
@@ -41,24 +41,27 @@ export async function testGlobalSearchFoundation(): Promise<{ name: string; pass
             return { name, passed: false, error: 'Could not create searchable messages' };
         }
 
-        const authorizedMessages = service.search(memberId, { query: 'searchable', scope: 'messages', limit: 1 });
+        const authorizedMessages = await service.search(memberId, { query: 'searchable', scope: 'messages', limit: 1 });
         if (!authorizedMessages.success || authorizedMessages.data?.results.length !== 1 || !authorizedMessages.data.hasMore) {
             return { name, passed: false, error: 'Authorized message search pagination failed' };
         }
 
-        const unauthorizedMessages = service.search(outsiderId, { query: 'searchable', scope: 'messages' });
+        const unauthorizedMessages = await service.search(outsiderId, { query: 'searchable', scope: 'messages' });
         if (!unauthorizedMessages.success || unauthorizedMessages.data?.results.length !== 0) {
             return { name, passed: false, error: 'Unauthorized conversation messages were searchable' };
         }
 
         store.deleteMessage(conversationResult.conversation.id, firstMessage.message.id, ownerId, 'everyone');
-        const afterDelete = service.search(memberId, { query: 'northern', scope: 'messages' });
+        const afterDelete = await service.search(memberId, { query: 'northern', scope: 'messages' });
         if (!afterDelete.success || afterDelete.data?.results.length !== 0) {
             return { name, passed: false, error: 'Deleted message remained in search results' };
         }
 
-        const invalidQuery = service.search(ownerId, { query: 'x' });
-        if (invalidQuery.success || invalidQuery.statusCode !== 400) {
+        const invalidQuery = await service.search(ownerId, { query: 'x' });
+        if (invalidQuery.success) {
+            return { name, passed: false, error: 'Invalid short query was not rejected' };
+        }
+        if (invalidQuery.statusCode !== 400) {
             return { name, passed: false, error: 'Invalid short query was not rejected' };
         }
 
