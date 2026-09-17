@@ -57,8 +57,8 @@ export class MediaProcessingService {
     };
   }
 
-  static createDeliveryDescriptor(storageKey: string, provider: 'local' | 's3', downloadUrl: string, mimeType: string, width?: number | null, height?: number | null, fileSizeBytes?: number | null, thumbnailStorageKey?: string | null, thumbnailUrl?: string | null, optimizedFileSizeBytes?: number | null, compressionRatio?: number | null): { provider: 'local' | 's3'; downloadUrl: string; streamUrl: string; variants: any[]; requiresSignedUrl: boolean; generatedAt: string; } {
-    const streamUrl = StorageService.getInstance().getSignedUrl(storageKey, 3600);
+  static async createDeliveryDescriptor(storageKey: string, provider: 'local' | 's3', downloadUrl: string, mimeType: string, width?: number | null, height?: number | null, fileSizeBytes?: number | null, thumbnailStorageKey?: string | null, thumbnailUrl?: string | null, optimizedFileSizeBytes?: number | null, compressionRatio?: number | null): Promise<{ provider: 'local' | 's3'; downloadUrl: string; streamUrl: string; variants: any[]; requiresSignedUrl: boolean; generatedAt: string; }> {
+    const streamUrl = await StorageService.getInstance().getSignedUrl(storageKey, 3600);
     const variants: any[] = [{
       role: 'original',
       storageKey,

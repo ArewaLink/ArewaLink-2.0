@@ -356,11 +356,7 @@ export const WebContactsView: React.FC = () => {
               icon={<Users className="w-8 h-8 text-[#0F5A38]" />}
               title="No Contacts Yet"
               description="Discover northern creators, leaders, and peers across ArewaLink by searching their username or handle."
-              action={
-                <Button variant="primary" size="sm" onClick={() => setActiveSubTab('discover')}>
-                  Explore User Directory
-                </Button>
-              }
+              action={{ label: 'Explore User Directory', onClick: () => setActiveSubTab('discover') }}
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -35,7 +35,7 @@ export async function testStep57DatabaseScalingBackupDr(): Promise<{ name: strin
     const backupPolicy = createBackupPolicy({ id: 'full-001', database: 'arewalink_v2_db', type: 'FULL', retentionDays: 14, enabled: true });
     if (!backupPolicy.enabled || backupPolicy.type !== 'FULL') throw new Error('Backup policy format failed');
 
-    const backup = { id: 'backup-001', database: 'arewalink_v2_db', type: 'FULL', status: 'pending', startedAt: '2026-01-01T00:00:00.000Z', completedAt: null, checksum: 'abc123', sizeBytes: 1024, retentionDays: 14, integrity: 'UNVERIFIED' as const, recoveryMetadata: { pitrReady: false, recoveryTarget: null }, failure: null };
+    const backup = { id: 'backup-001', database: 'arewalink_v2_db', type: 'FULL' as const, status: 'pending' as const, startedAt: '2026-01-01T00:00:00.000Z', completedAt: null, checksum: 'abc123', sizeBytes: 1024, retentionDays: 14, integrity: 'UNVERIFIED' as const, recoveryMetadata: { pitrReady: false, recoveryTarget: null }, failure: null };
     if (!validateBackupMetadata(backup).valid) throw new Error('Backup metadata validation failed');
     if (verifyBackupIntegrity({ ...backup, checksum: '   ', integrity: 'UNVERIFIED' }).state !== 'INVALID') throw new Error('Backup integrity validation failed');
 

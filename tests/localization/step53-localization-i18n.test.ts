@@ -35,7 +35,9 @@ export async function testStep53Localization(): Promise<{ name: string; passed: 
     const languages = controller.listLanguages();
     if (!languages.success || languages.data.length !== 2 || !languages.data.some((item) => item.language === 'en') || !languages.data.some((item) => item.language === 'ha')) throw new Error('Language API contract failed');
     const invalid = await controller.updateLanguage(undefined, 'fr');
-    if (invalid.success || invalid.error.code !== 'UNAUTHORIZED') throw new Error('Unauthorized language mutation was accepted');
+    if (invalid.success) throw new Error('Unauthorized language mutation was accepted');
+    if (!('error' in invalid) || !invalid.error) throw new Error('Unauthorized language mutation did not return an error');
+    if (invalid.error.code !== 'UNAUTHORIZED') throw new Error('Unexpected unauthorized language error');
     if ((await controller.updateLanguage('Bearer invalid', 'ha')).success) throw new Error('Invalid auth language mutation was accepted');
 
     if ('successful' !== 'successful' || RiskDecision.REJECT !== 'reject') throw new Error('Financial/risk states were localized or altered');

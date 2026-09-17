@@ -431,7 +431,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                     <p className="text-xs text-[#677E73] italic mt-1">No description set.</p>
                   )}
                   <div className="flex items-center gap-2 mt-2">
-                    <Badge variant="secondary" size="sm">
+                    <Badge variant="neutral" size="sm">
                       {members.length} member{members.length === 1 ? '' : 's'}
                     </Badge>
                     {isOwner && <Badge variant="primary" size="sm">Owner</Badge>}

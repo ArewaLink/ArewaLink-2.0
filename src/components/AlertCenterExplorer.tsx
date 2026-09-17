@@ -37,6 +37,7 @@ import {
   NotificationPriority,
   NotificationType,
   NotificationPreferences,
+  UpdateNotificationPreferencesDTO,
   DeviceToken,
   PushPlatform,
 } from '../../packages/shared-types/src/index.ts';
@@ -44,25 +45,46 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { WebNotificationsCenter } from '../../apps/web/src/notifications/WebNotificationsCenter.tsx';
 import { WebNotificationPreferencesModal } from '../../apps/web/src/notifications/WebNotificationPreferencesModal.tsx';
 
+const isNotificationPreferences = (
+  value: NotificationPreferences | { data?: NotificationPreferences }
+): value is NotificationPreferences => 'userId' in value && 'messages' in value;
+import { BrowserNotificationsService } from '../lib/browserApi.ts';
+
+interface RecentPushPayload {
+  timestamp: string;
+  notification: Notification;
+  pushPayload: Record<string, string | number | Record<string, string> | undefined>;
+  privacyMasked: boolean;
+}
+
 export const AlertCenterExplorer: React.FC = () => {
   const { user } = useAuth();
   const currentUserId = user?.id || 'a1111111-1111-4111-8111-111111111111';
+  const notifService = BrowserNotificationsService.getInstance();
 
   const [activeSubTab, setActiveSubTab] = useState<'feed' | 'preferences' | 'tokens' | 'simulator'>('feed');
   const [preferences, setPreferences] = useState<NotificationPreferences>({
-    unreadEnabled: true,
-    messageEnabled: true,
-    contactEnabled: true,
-    channelEnabled: true,
-    quietHoursEnabled: false,
-    soundEnabled: true,
-    vibrateEnabled: true,
+    userId: currentUserId,
+    messages: true,
+    groups: true,
+    calls: true,
+    mentions: true,
+    connections: true,
+    reactions: true,
     security: true,
+    sound: true,
+    vibration: true,
+    messagePreviews: true,
+    quietHoursEnabled: false,
+    quietHoursStart: '22:00',
+    quietHoursEnd: '07:00',
+    quietHoursTimezone: 'Africa/Lagos',
+    updatedAt: new Date().toISOString(),
   });
   const [deviceTokens, setDeviceTokens] = useState<DeviceToken[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isPrefModalOpen, setIsPrefModalOpen] = useState(false);
-  const [recentPushPayloads, setRecentPushPayloads] = useState<any[]>([]);
+  const [recentPushPayloads, setRecentPushPayloads] = useState<RecentPushPayload[]>([]);
 
   // Simulation Form State
   const [simType, setSimType] = useState<NotificationType>(NotificationType.MESSAGE);
@@ -77,88 +99,71 @@ export const AlertCenterExplorer: React.FC = () => {
   const [newDeviceId, setNewDeviceId] = useState('pixel9-pro-abuja');
   const [newTokenValue, setNewTokenValue] = useState('fcm_token_sample_abc123456789xyz');
 
-  const refreshData = () => {
-    // Browser-safe: notification data would be fetched via API
-    setPreferences(preferences);
-    setDeviceTokens([]);
-    setUnreadCount(0);
+  const refreshData = async () => {
+    const [preferencesResult, tokensResult, unreadResult] = await Promise.all([
+      notifService.getPreferences(undefined),
+      notifService.getDeviceTokens(undefined),
+      notifService.getUnreadCount(undefined),
+    ]);
+    const loadedPreferences = 'data' in preferencesResult ? preferencesResult.data : preferencesResult;
+    if (loadedPreferences && isNotificationPreferences(loadedPreferences)) setPreferences(loadedPreferences);
+    setDeviceTokens(tokensResult.data ?? []);
+    setUnreadCount(unreadResult.unreadCount ?? 0);
   };
 
   useEffect(() => {
-    refreshData();
+    void refreshData();
   }, [currentUserId]);
 
-  const handleRegisterToken = (e: React.FormEvent) => {
+  const updatePreferences = async (updates: UpdateNotificationPreferencesDTO) => {
+    const result = await notifService.updatePreferences(undefined, updates);
+    const updated = 'data' in result ? result.data : result;
+    if (updated && isNotificationPreferences(updated)) setPreferences(updated);
+    return updated;
+  };
+
+  const handleRegisterToken = async (e: React.FormEvent) => {
     e.preventDefault();
-    notifService.registerDeviceToken(currentUserId, {
+    await notifService.registerDeviceToken(undefined, {
       token: newTokenValue,
       platform: newTokenPlatform,
       deviceId: newDeviceId,
     });
     setNewDeviceId(`device-${Date.now().toString().slice(-4)}`);
     setNewTokenValue(`push_token_${Date.now()}`);
-    refreshData();
+    await refreshData();
   };
 
-  const handleUnregisterToken = (token: string) => {
-    notifService.unregisterDeviceToken(currentUserId, token);
-    refreshData();
+  const handleUnregisterToken = async (tokenId: string) => {
+    await notifService.unregisterDeviceToken(undefined, tokenId);
+    await refreshData();
   };
 
   const handleSimulateDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    let notif: Notification | null = null;
-
-    if (simType === NotificationType.MESSAGE) {
-      notif = await notifService.notifyNewMessage(
-        'conv_explore_test',
-        'a2222222-2222-4222-8222-222222222222',
-        simSenderName,
-        currentUserId,
-        simBody,
-        false
-      );
-    } else if (simType === NotificationType.REACTION) {
-      notif = await notifService.notifyMessageReaction(
-        'conv_explore_test',
-        'a2222222-2222-4222-8222-222222222222',
-        simSenderName,
-        currentUserId,
-        '❤️',
-        simBody
-      );
-    } else if (simType === NotificationType.SECURITY_NEW_LOGIN) {
-      notif = await notifService.notifySecurityLogin(
-        currentUserId,
-        'Chrome on Windows 11',
-        '105.112.45.12',
-        'Kano, Nigeria'
-      );
-    } else if (simType === NotificationType.CONNECTION_REQUEST) {
-      notif = await notifService.notifyConnectionRequest(
-        'a3333333-3333-4333-8333-333333333333',
-        simSenderName,
-        'amina_y',
-        currentUserId
-      );
-    } else {
-      const dispatchRes = await notifService.dispatchNotification({
-        recipientId: currentUserId,
-        type: simType,
-        category: NotificationCategory.SYSTEM,
-        title: simTitle,
-        body: simBody,
-        priority: simPriority,
-      });
-      notif = dispatchRes.notification;
-    }
+    const category = simType === NotificationType.MESSAGE || simType === NotificationType.REACTION
+      ? NotificationCategory.MESSAGE
+      : simType === NotificationType.CONNECTION_REQUEST
+        ? NotificationCategory.CONNECTION
+        : simType === NotificationType.SECURITY_NEW_LOGIN
+          ? NotificationCategory.SECURITY
+          : NotificationCategory.SYSTEM;
+    const dispatchRes = await notifService.dispatchNotification(undefined, {
+      type: simType,
+      category,
+      priority: simPriority,
+      title: simTitle,
+      body: simBody,
+      actorId: simType === NotificationType.SECURITY_NEW_LOGIN ? undefined : 'a2222222-2222-4222-8222-222222222222',
+      actorName: simSenderName,
+      actorHandle: simType === NotificationType.CONNECTION_REQUEST ? 'amina_y' : undefined,
+      conversationId: simType === NotificationType.MESSAGE || simType === NotificationType.REACTION ? 'conv_explore_test' : undefined,
+      deepLink: simType === NotificationType.SECURITY_NEW_LOGIN ? '/settings/sessions' : undefined,
+    });
+    const notif = dispatchRes.notification;
 
     if (notif) {
-      const sanitizedPayload = pushService.buildSanitizedPushPayload(
-        notif,
-        unreadCount + 1,
-        preferences.messagePreviews
-      );
+      const sanitizedPayload = dispatchRes.pushPayload;
 
       setRecentPushPayloads((prev) => [
         {
@@ -179,7 +184,7 @@ export const AlertCenterExplorer: React.FC = () => {
       setTimeout(() => setSimResultNotice(null), 3500);
     }
 
-    refreshData();
+    await refreshData();
   };
 
   return (
@@ -343,10 +348,9 @@ export const AlertCenterExplorer: React.FC = () => {
                   <span className="text-xs font-semibold text-white">{item.label}</span>
                   <button
                     onClick={() => {
-                      const updated = notifService.updatePreferences(currentUserId, {
+                      void updatePreferences({
                         [item.key]: !item.state,
                       });
-                      setPreferences(updated);
                     }}
                     className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
                       item.state
@@ -393,10 +397,9 @@ export const AlertCenterExplorer: React.FC = () => {
                   </div>
                   <button
                     onClick={() => {
-                      const updated = notifService.updatePreferences(currentUserId, {
+                      void updatePreferences({
                         messagePreviews: !preferences.messagePreviews,
                       });
-                      setPreferences(updated);
                     }}
                     className={`px-3 py-1 rounded-full text-xs font-bold ${
                       preferences.messagePreviews
@@ -423,10 +426,9 @@ export const AlertCenterExplorer: React.FC = () => {
                   </div>
                   <button
                     onClick={() => {
-                      const updated = notifService.updatePreferences(currentUserId, {
+                      void updatePreferences({
                         quietHoursEnabled: !preferences.quietHoursEnabled,
                       });
-                      setPreferences(updated);
                     }}
                     className={`px-3 py-1 rounded-full text-xs font-bold ${
                       preferences.quietHoursEnabled
@@ -445,10 +447,9 @@ export const AlertCenterExplorer: React.FC = () => {
                       type="time"
                       value={preferences.quietHoursStart}
                       onChange={(e) => {
-                        const updated = notifService.updatePreferences(currentUserId, {
+                        void updatePreferences({
                           quietHoursStart: e.target.value,
                         });
-                        setPreferences(updated);
                       }}
                       className="w-full bg-[#161E1A] border border-[#24322B] rounded-lg px-2.5 py-1.5 text-white font-mono"
                     />
@@ -459,10 +460,9 @@ export const AlertCenterExplorer: React.FC = () => {
                       type="time"
                       value={preferences.quietHoursEnd}
                       onChange={(e) => {
-                        const updated = notifService.updatePreferences(currentUserId, {
+                        void updatePreferences({
                           quietHoursEnd: e.target.value,
                         });
-                        setPreferences(updated);
                       }}
                       className="w-full bg-[#161E1A] border border-[#24322B] rounded-lg px-2.5 py-1.5 text-white font-mono"
                     />
@@ -474,10 +474,9 @@ export const AlertCenterExplorer: React.FC = () => {
                   <select
                     value={preferences.quietHoursTimezone}
                     onChange={(e) => {
-                      const updated = notifService.updatePreferences(currentUserId, {
+                      void updatePreferences({
                         quietHoursTimezone: e.target.value,
                       });
-                      setPreferences(updated);
                     }}
                     className="w-full bg-[#161E1A] border border-[#24322B] rounded-lg px-2.5 py-1.5 text-white text-xs"
                   >
@@ -601,7 +600,7 @@ export const AlertCenterExplorer: React.FC = () => {
                         <td className="py-3 px-3 font-mono text-[#9AAFA5] text-[11px] truncate max-w-xs">
                           {t.token.slice(0, 24)}...
                         </td>
-                        <td className="py-3 px-3 text-[#9AAFA5]">{t.appVersion || '2.0.0'}</td>
+                        <td className="py-3 px-3 text-[#9AAFA5]">{t.isActive ? 'ACTIVE' : 'INACTIVE'}</td>
                         <td className="py-3 px-3 text-[#9AAFA5] font-mono text-[11px]">
                           {new Date(t.createdAt).toLocaleDateString()}
                         </td>
@@ -788,10 +787,10 @@ export const AlertCenterExplorer: React.FC = () => {
         isOpen={isPrefModalOpen}
         onClose={() => {
           setIsPrefModalOpen(false);
-          refreshData();
+                          void refreshData();
         }}
         userId={currentUserId}
-        onUpdated={() => refreshData()}
+        onUpdated={() => void refreshData()}
       />
     </div>
   );

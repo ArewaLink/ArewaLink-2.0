@@ -1,6 +1,15 @@
 /// <reference types="vite/client" />
 
-import type { NotificationCategory } from '../../packages/shared-types/src/index.ts';
+import type {
+  DeviceToken,
+  Notification,
+  NotificationCategory,
+  NotificationPreferences,
+  NotificationPriority,
+  NotificationType,
+  RegisterDeviceTokenDTO,
+  UpdateNotificationPreferencesDTO,
+} from '../../packages/shared-types/src/index.ts';
 import { BoundedMemoryCache, cacheKey, DEFAULT_RETRY_POLICY, OfflineOperationQueue, retryDelay } from './performance.ts';
 import { createClientCorrelation, safeClientError } from './observability.ts';
 
@@ -177,17 +186,18 @@ export { BrowserRealtimeService };
 export class BrowserNotificationsService {
   static getInstance() { return new BrowserNotificationsService(); }
   async getNotifications(auth: string | undefined, options: { category?: NotificationCategory } = {}) { return request(`/api/v1/notifications${options.category ? `?category=${encodeURIComponent(options.category)}` : ''}`, auth); }
-  async getPreferences(auth: string | undefined) { return request('/api/v1/notification-preferences', auth); }
-  async updatePreferences(auth: string | undefined, updates: Record<string, unknown>) { return request('/api/v1/notification-preferences', auth, { ...json(updates), method: 'PATCH' }); }
+  async getUnreadCount(auth: string | undefined) { return request<{ unreadCount: number }>('/api/v1/notifications/unread-count', auth); }
+  async getPreferences(auth: string | undefined) { return request<NotificationPreferences>('/api/v1/notification-preferences', auth); }
+  async updatePreferences(auth: string | undefined, updates: UpdateNotificationPreferencesDTO) { return request<NotificationPreferences>('/api/v1/notification-preferences', auth, { ...json(updates), method: 'PATCH' }); }
   async getCategories(auth: string | undefined) { return request('/api/v1/notifications/categories', auth); }
-  async evaluateEligibility(auth: string | undefined, body: Record<string, unknown>) { return request('/api/v1/notifications/eligibility', auth, json(body)); }
+  async getDeviceTokens(auth: string | undefined) { return request<DeviceToken[]>('/api/v1/devices', auth); }
+  async registerDeviceToken(auth: string | undefined, body: RegisterDeviceTokenDTO) { return request<DeviceToken>('/api/v1/devices/register', auth, json(body)); }
+  async unregisterDeviceToken(auth: string | undefined, tokenId: string) { return request<{ success: boolean }>(`/api/v1/devices/${tokenId}`, auth, { method: 'DELETE' }); }
+  async evaluateEligibility(auth: string | undefined, body: { category?: NotificationCategory; type?: NotificationType; priority?: NotificationPriority; channel?: string }) { return request('/api/v1/notifications/eligibility', auth, json(body)); }
+  async dispatchNotification(auth: string | undefined, body: { type: NotificationType; category: NotificationCategory; priority?: NotificationPriority; title: string; body: string; actorId?: string; actorName?: string; actorHandle?: string; conversationId?: string; deepLink?: string }) { return request<{ notification: Notification; pushPayload: Record<string, string | number | Record<string, string> | undefined> }>('/api/v1/notifications/dispatch', auth, json(body)); }
   async markAsRead(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}/read`, auth, { method: 'PATCH' }); }
   async markAllAsRead(auth: string | undefined, category?: NotificationCategory) { return request('/api/v1/notifications/read-all', auth, json(category ? { category } : {})); }
   async deleteNotification(auth: string | undefined, id: string) { return request(`/api/v1/notifications/${id}`, auth, { method: 'DELETE' }); }
-  async notifyNewMessage() { return undefined; }
-  async notifyMessageReaction() { return undefined; }
-  async notifySecurityLogin() { return undefined; }
-  async notifyConnectionRequest() { return undefined; }
 }
 
 export class BrowserCommunicationsService {

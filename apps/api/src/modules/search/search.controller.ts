@@ -41,7 +41,7 @@ export class SearchController {
 
         const request: GlobalSearchQuery = { query, scope, limit, offset };
         const result = await this.searchService.search(auth.user.userId, request);
-        if (!result.success || !result.data) {
+        if ('error' in result) {
             return {
                 success: false,
                 statusCode: result.statusCode || 400,
@@ -57,10 +57,10 @@ export class SearchController {
             meta: {
                 ...this.createMeta(),
                 pagination: {
-                    offset: result.data.offset,
+                    page: Math.floor((result.data.offset || 0) / result.data.limit) + 1,
                     limit: result.data.limit,
                     total: result.data.total,
-                    hasMore: result.data.hasMore,
+                    totalPages: Math.ceil(result.data.total / result.data.limit),
                 },
             },
         };
@@ -81,7 +81,7 @@ export class SearchController {
         };
 
         const result = this.searchService.getRecommendations(auth.user.userId, request);
-        if (!result.success || !result.data) {
+        if ('error' in result) {
             return {
                 success: false,
                 statusCode: result.statusCode || 400,
@@ -97,10 +97,10 @@ export class SearchController {
             meta: {
                 ...this.createMeta(),
                 pagination: {
-                    offset: result.data.offset,
+                    page: Math.floor((result.data.offset || 0) / result.data.limit) + 1,
                     limit: result.data.limit,
                     total: result.data.total,
-                    hasMore: result.data.hasMore,
+                    totalPages: Math.ceil(result.data.total / result.data.limit),
                 },
             },
         };

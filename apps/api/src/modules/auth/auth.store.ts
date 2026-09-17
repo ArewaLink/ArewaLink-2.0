@@ -2989,7 +2989,7 @@ export class AuthStore {
     conversationId: string,
     messageId: string,
     userId: string
-  ): { success: boolean; pinned?: boolean; error?: string; statusCode?: number } {
+  ): { success: boolean; pinned?: boolean; pinnedAt?: string; pinnedBy?: string; error?: string; statusCode?: number } {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) return { success: false, error: 'Conversation not found', statusCode: 404 };
     if (!this.isConversationMember(conversationId, userId)) return { success: false, error: 'Forbidden: You are not a member of this conversation', statusCode: 403 };
@@ -3000,8 +3000,9 @@ export class AuthStore {
     if (!message || message.conversationId !== conversationId) return { success: false, error: 'Message not found in this conversation', statusCode: 404 };
     this.expireMessageIfNeeded(message);
     if (message.isDeleted) return { success: false, error: 'Cannot unpin an expired or deleted message', statusCode: 410 };
+    const existing = this.pinnedMessages.get(messageId);
     this.pinnedMessages.delete(messageId);
-    return { success: true, pinned: false, statusCode: 200 };
+    return { success: true, pinned: false, pinnedAt: existing?.pinnedAt, pinnedBy: existing?.pinnedBy, statusCode: 200 };
   }
 
   public saveMessageForUser(

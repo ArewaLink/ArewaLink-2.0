@@ -68,13 +68,16 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
       const preferences = await notifService.getPreferences(undefined);
       const data = result.data && typeof result.data === 'object' ? result.data : result;
       const loadedNotifications = Array.isArray(data.notifications) ? data.notifications : [];
+      const deviceTokens = await notifService.getDeviceTokens(undefined);
       setNotifications(unreadOnly ? loadedNotifications.filter((notification: Notification) => !notification.isRead) : loadedNotifications);
       setTotalUnread(Number(data.totalUnread || loadedNotifications.filter((notification: Notification) => !notification.isRead).length));
-      setQuietHoursActive(Boolean(preferences.data?.quietHoursEnabled ?? preferences.quietHoursEnabled));
+      setQuietHoursActive(Boolean(preferences.quietHoursEnabled));
+      setActiveDeviceTokensCount(Array.isArray(deviceTokens.data) ? deviceTokens.data.length : 0);
     } catch {
       setNotifications([]);
       setTotalUnread(0);
       setQuietHoursActive(false);
+      setActiveDeviceTokensCount(0);
     }
   };
 
@@ -163,42 +166,51 @@ export const WebNotificationsCenter: React.FC<WebNotificationsCenterProps> = ({
 
   // Quick Dispatch Simulation for Demo / Verification
   const simulateNotification = async (scenario: 'message' | 'reaction' | 'security' | 'connection') => {
+    const dispatch = {
+      message: {
+        type: NotificationType.MESSAGE,
+        category: NotificationCategory.MESSAGE,
+        title: 'Abubakar Sadiq',
+        body: 'Muna shirin fara sabon taron karfe biyu!',
+        actorId: 'a2222222-2222-4222-8222-222222222222',
+        actorName: 'Abubakar Sadiq',
+        conversationId: 'conv_demo_sample',
+        deepLink: '/chats/conv_demo_sample',
+      },
+      reaction: {
+        type: NotificationType.REACTION,
+        category: NotificationCategory.MESSAGE,
+        priority: NotificationPriority.LOW,
+        title: 'Abubakar Sadiq reacted to your message',
+        body: 'Abubakar Sadiq reacted with 🔥: "Awesome progress on the engine..."',
+        actorId: 'a2222222-2222-4222-8222-222222222222',
+        actorName: 'Abubakar Sadiq',
+        conversationId: 'conv_demo_sample',
+        deepLink: '/chats/conv_demo_sample',
+      },
+      security: {
+        type: NotificationType.SECURITY_NEW_LOGIN,
+        category: NotificationCategory.SECURITY,
+        priority: NotificationPriority.CRITICAL,
+        title: 'Security Alert: New Sign-In Detected',
+        body: 'A new session was authenticated for your account from Firefox on MacOS near Abuja, Nigeria.',
+        deepLink: '/settings/sessions',
+      },
+      connection: {
+        type: NotificationType.CONNECTION_REQUEST,
+        category: NotificationCategory.CONNECTION,
+        priority: NotificationPriority.HIGH,
+        title: 'New Connection Request',
+        body: 'Fatima Bello (@fatima_bello) wants to connect with you on ArewaLink.',
+        actorId: 'a3333333-3333-4333-8333-333333333333',
+        actorName: 'Fatima Bello',
+        actorHandle: 'fatima_bello',
+        deepLink: '/contacts',
+      },
+    }[scenario];
     switch (scenario) {
-      case 'message':
-        await notifService.notifyNewMessage(
-          'conv_demo_sample',
-          'a2222222-2222-4222-8222-222222222222',
-          'Abubakar Sadiq',
-          userId,
-          'Muna shirin fara sabon taron karfe biyu!',
-          false
-        );
-        break;
-      case 'reaction':
-        await notifService.notifyMessageReaction(
-          'conv_demo_sample',
-          'a2222222-2222-4222-8222-222222222222',
-          'Abubakar Sadiq',
-          userId,
-          '🔥',
-          'Awesome progress on the engine'
-        );
-        break;
-      case 'security':
-        await notifService.notifySecurityLogin(
-          userId,
-          'Firefox on MacOS',
-          '102.89.23.4',
-          'Abuja, Nigeria'
-        );
-        break;
-      case 'connection':
-        await notifService.notifyConnectionRequest(
-          'a3333333-3333-4333-8333-333333333333',
-          'Fatima Bello',
-          'fatima_bello',
-          userId
-        );
+      default:
+        await notifService.dispatchNotification(undefined, dispatch);
         break;
     }
     void loadNotifications();

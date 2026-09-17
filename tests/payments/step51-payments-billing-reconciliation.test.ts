@@ -27,7 +27,7 @@ class InMemoryPaymentRepository {
   }
   async getTransaction(userId: string, id: string) { const tx = this.transactions.get(id); return tx?.userId === userId ? structuredClone(tx) : undefined; }
   async getTransactionByReference(reference: string) { const tx = [...this.transactions.values()].find((item) => item.transactionReference === reference); return tx ? structuredClone(tx) : undefined; }
-  async listTransactions(userId: string) { return [...this.transactions.values()].filter((tx) => tx.userId === userId).map(structuredClone); }
+  async listTransactions(userId: string) { return [...this.transactions.values()].filter((tx) => tx.userId === userId).map((transaction) => structuredClone(transaction)); }
   async transitionTransaction(userId: string, id: string, status: any, failureCode?: string, failureReason?: string) { const tx = await this.getTransaction(userId, id); if (!tx) throw new Error('TRANSACTION_NOT_FOUND'); tx.status = status; tx.failureCode = failureCode; tx.failureReason = failureReason; tx.updatedAt = new Date().toISOString(); this.transactions.set(id, tx); return structuredClone(tx); }
   async settleWalletTransaction() { throw new Error('WALLET_NOT_CONFIGURED'); }
   async processWebhook(providerName: string, event: any, status: any) { const key = `${providerName}:${event.providerEventReference}`; const existing = this.webhooks.get(key); if (existing) return structuredClone(existing); const now = new Date().toISOString(); const webhook: PaymentWebhookEvent = { id: `webhook_${this.webhooks.size + 1}`, providerName, providerEventReference: event.providerEventReference, providerTransactionReference: event.providerTransactionReference, financialTransactionId: event.financialTransactionId, status: 'processed', payload: event.payload, processingAttempts: 1, receivedAt: now, processedAt: now, updatedAt: now }; this.webhooks.set(key, webhook); return structuredClone(webhook); }
@@ -100,7 +100,7 @@ export async function testStep51PaymentsBillingReconciliation(): Promise<{ name:
     await service.processWebhook(provider.name, signature, webhookPayload);
     await service.processWebhook(provider.name, signature, webhookPayload);
 
-    const unavailable = new Step51Service(store, paymentService, new InMemoryStep51Repository(), [new (class extends TestProvider { readonly name = 'unavailable'; validateConfiguration() { return { name: this.name, enabled: false }; } async initialize() { return { provider: this.name, status: 'unavailable' as const, failureCode: 'PROVIDER_NOT_CONFIGURED' }; } })()], analytics);
+    const unavailable = new Step51Service(store, paymentService, new InMemoryStep51Repository(), [new (class extends TestProvider { readonly name = 'test-provider'; validateConfiguration() { return { name: this.name, enabled: false }; } async initialize() { return { provider: this.name, status: 'unavailable' as const, failureCode: 'PROVIDER_NOT_CONFIGURED' }; } })()], analytics);
     const unavailablePayment = await unavailable.initializePayment(userId, { amountMinor: 1, purpose: 'coins_purchase', provider: 'unavailable', idempotencyKey: 'unavailable-1' });
     if (unavailablePayment.providerConfigured || unavailablePayment.transaction.status !== 'pending') throw new Error('Provider unavailable state was not explicit');
 

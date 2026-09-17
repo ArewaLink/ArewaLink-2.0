@@ -17,7 +17,7 @@ export const hausa = {
   product: { message: 'Saƙo', conversation: 'Tattaunawa', community: 'Al’umma', channel: 'Tashar sadarwa', profile: 'Bayanan mutum', settings: 'Saituna', privacy: 'Sirri', notification: 'Sanarwa', language: 'Harshe', account: 'Asusu', search: 'Bincike', report: 'Rahoto', block: 'Toshe', call: 'Kira', media: 'Kafafen watsa labarai', business: 'Kasuwanci', payment: 'Biya' },
 } as const;
 
-type Catalog = typeof english;
+type Catalog = typeof english | typeof hausa;
 export type TranslationKey = 'common.actions.save' | 'common.actions.cancel' | 'common.actions.continue' | 'common.actions.retry' | 'common.status.loading' | 'common.status.error' | 'auth.login.title' | 'auth.login.email' | 'auth.login.password' | 'settings.language.title' | 'settings.language.english' | 'settings.language.hausa' | 'settings.language.updated' | 'messages.empty' | 'messages.loading' | 'messages.count_one' | 'messages.count_other' | 'product.message' | 'product.conversation' | 'product.community' | 'product.channel' | 'product.profile' | 'product.settings' | 'product.privacy' | 'product.notification' | 'product.language' | 'product.account' | 'product.search' | 'product.report' | 'product.block' | 'product.call' | 'product.media' | 'product.business' | 'product.payment';
 
 const catalogs: Record<SupportedLanguage, Catalog> = { en: english, ha: hausa };

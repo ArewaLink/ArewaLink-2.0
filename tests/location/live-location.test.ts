@@ -50,7 +50,8 @@ export async function testLiveLocation(): Promise<{ name: string; passed: boolea
     if (!service.update(ownerId, { sessionId: session.id, location: { latitude: 9.3, longitude: 7.6 } }).success || memberUpdates !== 1 || otherMemberUpdates !== 1) throw new Error('Authorized subscribers did not receive the update');
     store.leaveGroup(group.conversation.id, memberId);
     (store as any).liveLocationLastUpdateAt.set(session.id, Date.now() - 5001);
-    if (!service.update(ownerId, { sessionId: session.id, location: { latitude: 9.4, longitude: 7.7 } }).success || memberUpdates !== 1 || otherMemberUpdates !== 2) throw new Error('Membership removal was not enforced per subscriber');
+    const afterRemoval = service.update(ownerId, { sessionId: session.id, location: { latitude: 9.4, longitude: 7.7 } });
+    if (!afterRemoval.success || memberUpdates !== 1 || Number(otherMemberUpdates) !== 2) throw new Error('Membership removal was not enforced per subscriber');
     if (!service.end(ownerId, session.id).success) throw new Error('First location session could not end');
     if (!store.addGroupMembers(group.conversation.id, ownerId, [memberId]).success) throw new Error('Member could not rejoin test group');
     const blockedSession = service.start(ownerId, { conversationId: group.conversation.id, initialLocation: { latitude: 9, longitude: 7 } });
@@ -61,7 +62,8 @@ export async function testLiveLocation(): Promise<{ name: string; passed: boolea
     const memberUpdatesBeforeBlock = memberUpdates;
     store.blockUser(ownerId, memberId);
     (store as any).liveLocationLastUpdateAt.set(blockedSession.session.id, Date.now() - 5001);
-    if (!service.update(ownerId, { sessionId: blockedSession.session.id, location: { latitude: 9.2, longitude: 7.2 } }).success || memberUpdates !== memberUpdatesBeforeBlock || otherMemberUpdates !== 4) throw new Error('Blocking was not enforced per subscriber');
+    const afterBlock = service.update(ownerId, { sessionId: blockedSession.session.id, location: { latitude: 9.2, longitude: 7.2 } });
+    if (!afterBlock.success || memberUpdates !== memberUpdatesBeforeBlock || Number(otherMemberUpdates) !== 4) throw new Error('Blocking was not enforced per subscriber');
     const internal = (store as any).liveLocationSessions.get(blockedSession.session.id);
     internal.expiresAt = new Date(Date.now() - 1).toISOString();
     service.expire();

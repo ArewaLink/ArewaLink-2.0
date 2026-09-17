@@ -78,7 +78,7 @@ export async function testStep52FraudRiskControls(): Promise<{ name: string; pas
     const review = await service.updateReview(userId, mediumEvaluation.id, { status: 'in_review' }, userId);
     const resolved = await service.updateReview(userId, review.id, { status: 'resolved', outcome: 'approved', reason: 'Verified customer context' }, userId);
     if (resolved.reviewStatus !== 'resolved' || resolved.reviewOutcome !== 'approved') throw new Error('Review lifecycle failed');
-    try { await service.evaluate(otherUserId, { userId, transactionId: low.id }); throw new Error('Unauthorized evaluation succeeded'); } catch (error: any) { if (error.message !== 'RISK_ACCESS_DENIED') throw error; }
+    try { await service.evaluate({ userId: otherUserId, transactionId: low.id }); throw new Error('Unauthorized evaluation succeeded'); } catch (error: any) { if (error.message !== 'RISK_ACCESS_DENIED') throw error; }
     if (!analytics.events.includes('risk_evaluation_performed') || analytics.events.length < 4) throw new Error('Analytics integration failed');
     if (JSON.stringify(criticalEvaluation).match(/password|secret|card|cvv|token/i)) throw new Error('Sensitive data exposed in risk evaluation');
 

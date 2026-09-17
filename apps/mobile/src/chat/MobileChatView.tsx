@@ -80,7 +80,7 @@ export const MobileChatView: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const socketIdRef = useRef<string>(`mob_sock_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`);
-  const syncCursorRef = useRef(0);
+  const syncCursorRef = useRef('');
 
   const convController = ConversationsModule.getController();
   const msgController = MessagesModule.getController();
@@ -535,12 +535,10 @@ export const MobileChatView: React.FC = () => {
 
         setUploadProgress('Uploading file bytes...');
         const arrayBuf = await fileToUpload.arrayBuffer();
-        const buffer = Buffer.from(arrayBuf);
-
         const uploadRes = await mediaController.uploadData(
           authHeader,
           initRes.data.attachmentId,
-          buffer,
+          fileToUpload,
           fileToUpload.type
         );
 
@@ -651,13 +649,13 @@ export const MobileChatView: React.FC = () => {
   const renderReceiptIcon = (status: MessageStatus) => {
     switch (status) {
       case MessageStatus.READ:
-        return <CheckCheck className="w-3.5 h-3.5 text-[#D4AF37]" title="Read" />;
+        return <CheckCheck className="w-3.5 h-3.5 text-[#D4AF37]" aria-label="Read" />;
       case MessageStatus.DELIVERED:
-        return <CheckCheck className="w-3.5 h-3.5 text-[#A5D2BC]" title="Delivered" />;
+        return <CheckCheck className="w-3.5 h-3.5 text-[#A5D2BC]" aria-label="Delivered" />;
       case MessageStatus.SENT:
-        return <Check className="w-3.5 h-3.5 text-[#A5D2BC]" title="Sent" />;
+        return <Check className="w-3.5 h-3.5 text-[#A5D2BC]" aria-label="Sent" />;
       case MessageStatus.SENDING:
-        return <Clock className="w-3 h-3 text-[#677E73] animate-pulse" title="Sending..." />;
+        return <Clock className="w-3 h-3 text-[#677E73] animate-pulse" aria-label="Sending" />;
       default:
         return <Check className="w-3.5 h-3.5 text-[#677E73]" />;
     }
@@ -1007,12 +1005,13 @@ export const MobileChatView: React.FC = () => {
             conversation={activeConvDetail}
             currentUserId={user?.userId || ''}
             onClose={() => setIsGroupInfoOpen(false)}
-            onGroupUpdated={(updated) => {
+            isOpen={isGroupInfoOpen}
+            onConversationUpdated={(updated) => {
               setActiveConvDetail(updated);
               setActiveConv((prev) => (prev ? { ...prev, title: updated.title } : null));
               loadConversations();
             }}
-            onLeaveGroup={() => {
+            onLeftOrDisbanded={() => {
               setIsGroupInfoOpen(false);
               setActiveConvId(null);
               setActiveConv(null);
@@ -1090,7 +1089,7 @@ export const MobileChatView: React.FC = () => {
                   <Avatar
                     name={conv.title}
                     size="md"
-                    status={conv.otherParticipant?.presenceStatus === 'online' ? 'online' : 'offline'}
+                    status="offline"
                   />
                 )}
 
@@ -1112,7 +1111,7 @@ export const MobileChatView: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] text-[#9AAFA5] truncate max-w-[150px] flex items-center gap-1">
                       {conv.lastMessage?.senderId === user?.userId && conv.lastMessage?.status && (
-                        <span>{renderReceiptIcon(conv.lastMessage.status)}</span>
+                        <span>{renderReceiptIcon(conv.lastMessage.status as MessageStatus)}</span>
                       )}
                       <span>{conv.lastMessage ? conv.lastMessage.content : 'No messages yet'}</span>
                     </p>
@@ -1150,6 +1149,7 @@ export const MobileChatView: React.FC = () => {
       {/* Create Group Modal */}
       {isNewGroupModalOpen && (
         <CreateGroupModal
+          isOpen={isNewGroupModalOpen}
           currentUserId={user?.userId || ''}
           onClose={() => setIsNewGroupModalOpen(false)}
           onGroupCreated={(createdGroup) => {
@@ -1160,7 +1160,9 @@ export const MobileChatView: React.FC = () => {
               type: ConversationType.GROUP,
               title: createdGroup.title,
               unreadCount: 0,
+              isMuted: false,
               createdAt: createdGroup.createdAt,
+              updatedAt: createdGroup.updatedAt,
             });
             setActiveConvId(createdGroup.id);
             setActiveConvDetail(createdGroup);

@@ -15,6 +15,7 @@ import {
   Shield,
   PhoneOff,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import {
   CallSession,
@@ -46,8 +47,9 @@ export const MobileCallsView: React.FC = () => {
   const realtime = RealtimeService.getInstance();
   const conversationsService = ConversationsModule.getService();
 
-  const handleOpenVoiceRoom = () => {
-    const group = conversationsService.getUserConversations(currentUserId).find((conversation) => conversation.type === ConversationType.GROUP);
+  const handleOpenVoiceRoom = async () => {
+    const response = await conversationsService.listUserConversations(currentUserId);
+    const group = response.success && response.data?.find((conversation) => conversation.type === ConversationType.GROUP);
     if (group) setVoiceRoomConversationId(group.id);
     else alert('Join or create a group before opening a voice room.');
   };

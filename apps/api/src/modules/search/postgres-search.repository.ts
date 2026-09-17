@@ -11,7 +11,7 @@ import { getDatabasePool } from '../database/database.provider.ts';
 import { SearchRepository } from './search.repository.ts';
 
 type SearchRow = {
-  kind: 'user' | 'conversation' | 'group' | 'message';
+  kind: 'user' | 'conversation' | 'group' | 'message' | 'channel' | 'community';
   score: number;
   created_at: string;
   payload: any;

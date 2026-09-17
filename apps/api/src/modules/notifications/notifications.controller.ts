@@ -14,16 +14,33 @@ import {
   NotificationEligibilityResult,
   NotificationChannel,
   NotificationPriority,
+  NotificationType,
 } from '../../../../../packages/shared-types/src/index.ts';
 import { NotificationsService } from './notifications.service.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { CryptoService } from '../auth/crypto.service.ts';
+import { PushDeliveryService } from './push-delivery.service.ts';
+
+export interface AuthenticatedNotificationDispatchRequest {
+  type: NotificationType;
+  category: NotificationCategory;
+  priority?: NotificationPriority;
+  title: string;
+  body: string;
+  actorId?: string;
+  actorName?: string;
+  actorHandle?: string;
+  conversationId?: string;
+  deepLink?: string;
+}
 
 export class NotificationsController {
   private notificationsService: NotificationsService;
+  private pushDeliveryService: PushDeliveryService;
 
   constructor(notificationsService?: NotificationsService) {
     this.notificationsService = notificationsService || NotificationsService.getInstance();
+    this.pushDeliveryService = PushDeliveryService.getInstance();
   }
 
   private createMeta() {
@@ -72,6 +89,26 @@ export class NotificationsController {
       success: true,
       statusCode: 200,
       data: { unreadCount },
+      meta: this.createMeta(),
+    };
+  }
+
+  /**
+   * GET /api/v1/devices
+   * Fetch active push devices owned by the authenticated user.
+   */
+  public async getDeviceTokens(
+    authHeader: string | undefined
+  ): Promise<ApiResponseEnvelope<DeviceToken[]> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: this.notificationsService.getUserDeviceTokens(auth.user.userId),
       meta: this.createMeta(),
     };
   }
@@ -264,6 +301,53 @@ export class NotificationsController {
       success: true,
       statusCode: 200,
       data: result,
+      meta: this.createMeta(),
+    };
+  }
+
+  /**
+   * POST /api/v1/notifications/dispatch
+   * Dispatch a notification to the authenticated user and return its sanitized push payload.
+   */
+  public async dispatchNotification(
+    authHeader: string | undefined,
+    body: AuthenticatedNotificationDispatchRequest
+  ): Promise<ApiResponseEnvelope<{ notification: Notification; pushPayload: ReturnType<PushDeliveryService['buildSanitizedPushPayload']> }> | ApiErrorEnvelope> {
+    const auth = AuthGuard.authenticate(authHeader);
+    if (!auth.authenticated || !auth.user) {
+      return auth.error!;
+    }
+
+    const result = await this.notificationsService.dispatchNotification({
+      recipientId: auth.user.userId,
+      actorId: body.actorId,
+      type: body.type,
+      category: body.category,
+      priority: body.priority,
+      title: body.title,
+      body: body.body,
+      metadata: {
+        actorName: body.actorName,
+        actorHandle: body.actorHandle,
+        conversationId: body.conversationId,
+        deepLink: body.deepLink,
+      },
+      targetEntityReference: body.conversationId
+        ? { entityType: 'conversation', entityId: body.conversationId }
+        : undefined,
+    });
+
+    return {
+      success: true,
+      statusCode: 201,
+      data: {
+        notification: result.notification,
+        pushPayload: this.pushDeliveryService.buildSanitizedPushPayload(
+          result.notification,
+          this.notificationsService.getUnreadCount(auth.user.userId),
+          this.notificationsService.getPreferences(auth.user.userId).messagePreviews
+        ),
+      },
       meta: this.createMeta(),
     };
   }

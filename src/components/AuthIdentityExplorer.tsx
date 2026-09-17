@@ -31,6 +31,7 @@ import {
 } from '../../packages/design-system/src/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { DevicePlatform } from '../../packages/shared-types/src/index.ts';
+import { CryptoService } from '../../apps/api/src/modules/auth/crypto.service.ts';
 
 export const AuthIdentityExplorer: React.FC = () => {
   const {

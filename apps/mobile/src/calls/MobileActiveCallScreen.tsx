@@ -62,8 +62,7 @@ export const MobileActiveCallScreen: React.FC<MobileActiveCallScreenProps> = ({
   const handleToggleMute = async () => {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
-    await callsService.updateMediaState(currentUserId, {
-      callId: call.id,
+    await callsService.updateMediaState(currentUserId, call.id, {
       isMuted: nextMuted,
       isVideoOff,
     });
@@ -72,8 +71,7 @@ export const MobileActiveCallScreen: React.FC<MobileActiveCallScreenProps> = ({
   const handleToggleVideo = async () => {
     const nextVideoOff = !isVideoOff;
     setIsVideoOff(nextVideoOff);
-    await callsService.updateMediaState(currentUserId, {
-      callId: call.id,
+    await callsService.updateMediaState(currentUserId, call.id, {
       isMuted,
       isVideoOff: nextVideoOff,
     });

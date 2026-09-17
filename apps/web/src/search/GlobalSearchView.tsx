@@ -69,8 +69,13 @@ export const GlobalSearchView: React.FC<GlobalSearchViewProps> = ({ query, authH
 const SearchResultRow: React.FC<{ result: GlobalSearchResult; onSelect: (result: GlobalSearchResult) => void }> = ({ result, onSelect }) => {
     const isUser = result.kind === 'user';
     const isMessage = result.kind === 'message';
-    const title = isUser ? result.user.fullName : isMessage ? result.conversation.title : result.conversation.title;
-    const subtitle = isUser ? `@${result.user.handle}` : isMessage ? result.message.content : result.conversation.description || 'Accessible conversation';
+    let title: string;
+    let subtitle: string;
+    if (result.kind === 'user') { title = result.user.fullName; subtitle = `@${result.user.handle}`; }
+    else if (result.kind === 'message') { title = result.conversation.title; subtitle = result.message.content; }
+    else if (result.kind === 'conversation' || result.kind === 'group') { title = result.conversation.title; subtitle = result.conversation.description || 'Accessible conversation'; }
+    else if (result.kind === 'channel') { title = result.channel.name; subtitle = result.channel.description || 'Accessible channel'; }
+    else if (result.kind === 'community') { title = result.community.name; subtitle = result.community.description || 'Accessible community'; }
     const Icon = isUser ? Users : MessageSquare;
 
     return (

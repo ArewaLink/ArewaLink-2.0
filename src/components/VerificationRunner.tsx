@@ -101,7 +101,7 @@ export const VerificationRunner: React.FC = () => {
                 : 'STATUS: VERIFICATION BLOCKED'}
             </div>
             <div className="text-xs text-[#9AAFA5]">
-              {testResults.filter((t) => t.passed).length} of {testResults.length} test suites passing. Last executed: {lastExecuted}
+              {testResults.filter((t) => t.status === 'passed').length} of {testResults.length} test suites passing. Last executed: {lastExecuted}
             </div>
           </div>
         </div>

@@ -8,7 +8,7 @@ export async function testStep55PerformanceOffline(): Promise<{ name: string; pa
   try {
     const cache = new BoundedMemoryCache();
     cache.set('public', { value: 1 }, 100, 1000);
-    if (cache.get('public', 1099)?.value !== 1 || cache.get('public', 1100) !== undefined) throw new Error('Cache TTL/expiration contract failed');
+    if (cache.get<{ value: number }>('public', 1099)?.value !== 1 || cache.get('public', 1100) !== undefined) throw new Error('Cache TTL/expiration contract failed');
     cache.set('account-a', 'private-a', 1000);
     cache.set('account-b', 'private-b', 1000);
     if (cache.get('account-a') !== 'private-a' || cache.get('account-b') !== 'private-b') throw new Error('Account cache isolation failed');

@@ -7,9 +7,9 @@ import { PostgresAnalyticsRepository } from '../../apps/api/src/modules/analytic
 
 export async function testAnalyticsFoundation(): Promise<{ name: string; passed: boolean; error?: string }> {
   const pool = getDatabasePool();
-  const actorId = randomUUID();
-  const otherId = randomUUID();
-  const store = { findAccountById: (id: string) => [actorId, otherId].includes(id) ? { id } : undefined } as any;
+  const actorId = randomUUID() as `${string}-${string}-${string}-${string}-${string}`;
+  const otherId = randomUUID() as `${string}-${string}-${string}-${string}-${string}`;
+  const store = { findAccountById: (id: `${string}-${string}-${string}-${string}-${string}`) => [actorId, otherId].includes(id) ? { id } : undefined } as any;
   const repository = new PostgresAnalyticsRepository(pool);
   const service = new AnalyticsService(store, repository);
 

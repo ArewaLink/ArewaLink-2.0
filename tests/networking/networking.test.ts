@@ -72,17 +72,20 @@ export async function testNetworkingFoundation(): Promise<{ name: string; passed
 
     // Test 11: Cannot accept from wrong recipient
     const req2 = await service.sendRequest(alice, charlie);
-    const wrongAccept = await service.acceptRequest(alice, req2.data!.id);
+    if (!req2.success || !req2.data) throw new Error('Failed to create wrong-recipient request');
+    const wrongAccept = await service.acceptRequest(alice, req2.data.id);
     if (wrongAccept.success) throw new Error('Wrong recipient accepted request');
 
     // Test 12: Reject request
     const req3 = await service.sendRequest(alice, dave);
-    const rejected = await service.rejectRequest(dave, req3.data!.id);
+    if (!req3.success || !req3.data) throw new Error('Failed to create reject request');
+    const rejected = await service.rejectRequest(dave, req3.data.id);
     if (!rejected.success || rejected.data?.state !== 'rejected') throw new Error('Failed to reject request');
 
     // Test 13: Cancel outgoing request
     const req4 = await service.sendRequest(alice, dave);
-    const cancelled = await service.cancelRequest(alice, req4.data!.id);
+    if (!req4.success || !req4.data) throw new Error('Failed to create cancel request');
+    const cancelled = await service.cancelRequest(alice, req4.data.id);
     if (!cancelled.success || cancelled.data?.state !== 'cancelled') throw new Error('Failed to cancel request');
 
     // Test 14: Remove connection
@@ -113,8 +116,9 @@ export async function testNetworkingFoundation(): Promise<{ name: string; passed
 
     // Test 20: Invalid state transitions
     const testReq = await service.sendRequest(alice, dave);
-    const rejectThenAccept = await service.acceptRequest(dave, testReq.data!.id);
-    const rejectedAgain = await service.rejectRequest(dave, testReq.data!.id);
+    if (!testReq.success || !testReq.data) throw new Error('Failed to create transition request');
+    const rejectThenAccept = await service.acceptRequest(dave, testReq.data.id);
+    const rejectedAgain = await service.rejectRequest(dave, testReq.data.id);
     if (rejectedAgain.success) throw new Error('Invalid state transition allowed');
 
     return { name: 'Step 37 Business Networking & Professional Discovery', passed: true };
@@ -258,7 +262,7 @@ export async function testStep38NetworkingRecommendations(): Promise<{ name: str
 
     const stableA = await service.getRecommendations(alice, { limit: 20 });
     const stableB = await service.getRecommendations(alice, { limit: 20 });
-    if (JSON.stringify(stableA.data!.results) !== JSON.stringify(stableB.data!.results)) {
+    if (!stableA.success || !stableB.success || JSON.stringify(stableA.data.results) !== JSON.stringify(stableB.data.results)) {
       throw new Error('Recommendation ranking is not stable');
     }
 

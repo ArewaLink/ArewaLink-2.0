@@ -45,7 +45,9 @@ export async function testEncryptionKeyLifecycle(): Promise<{ name: string; pass
     const deviceTwoBundle = service.publishBundle(deviceTwo.data.user.userId, deviceTwo.data.session.id, deviceTwo.data.session.deviceId, { ...dto, identityKey: { ...dto.identityKey, id: 'identity-device-two' }, oneTimePreKeys: [key('device-two')] });
     if (!deviceTwoBundle.success || !deviceTwoBundle.data || deviceTwoBundle.data.version !== 1) throw new Error('Second device bundle was not isolated');
     const deviceTwoConsumed = service.consumeOneTimePreKey(deviceTwo.data.user.userId, deviceTwo.data.session.deviceId, 'device-two', deviceTwo.data.session.id);
-    if (!deviceTwoConsumed.success || service.getBundle(deviceOne.data.user.userId, deviceOne.data.session.deviceId).data?.oneTimePreKeys.some(preKey => preKey.id === 'device-two')) throw new Error('Device key lifecycles are not isolated');
+    if (!deviceTwoConsumed.success) throw new Error('Device key lifecycle consumption failed');
+    const deviceOneBundle = service.getBundle(deviceOne.data.user.userId, deviceOne.data.session.deviceId);
+    if (!deviceOneBundle.success || deviceOneBundle.data?.oneTimePreKeys.some(preKey => preKey.id === 'device-two')) throw new Error('Device key lifecycles are not isolated');
     if (deviceTwoConsumed.data?.status !== 'consumed' || deviceTwoBundle.data.identityKey.id !== 'identity-device-two' || deviceTwoBundle.data.signedPreKey.id !== 'signed-1') throw new Error('Identity or signed pre-key lifecycle changed unexpectedly');
 
     return { name: 'Step 31 Public Device Key Lifecycle', passed: true };

@@ -132,7 +132,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
 
   useEffect(() => {
     const started = (payload: { session?: LiveLocationSession }) => { if (payload.session?.conversationId === selectedConversationId && payload.session.ownerId !== user?.userId) setLiveLocation(payload.session); };
-    const updated = (payload: { session?: LiveLocationSession }) => { if (payload.session?.id === liveLocation?.id) setLiveLocation(payload.session); };
+    const updated = (payload: { session?: LiveLocationSession }) => { if (payload.session?.id === liveLocation?.id && payload.session) setLiveLocation(payload.session); };
     const ended = (payload: { sessionId?: string }) => { if (payload.sessionId === liveLocation?.id) setLiveLocation(null); };
     realtime.on('location:started', started); realtime.on('location:updated', updated); realtime.on('location:ended', ended); realtime.on('location:expired', ended);
     return () => { realtime.off('location:started', started); realtime.off('location:updated', updated); realtime.off('location:ended', ended); realtime.off('location:expired', ended); };
@@ -192,7 +192,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const loadMessages = async (conversationId: string) => {
     if (!authHeader) return;
     try {
-      const sync = await msgController.getSyncChanges(authHeader, syncCursorRef.current);
+      const sync = await msgController.getSyncChanges(authHeader, String(syncCursorRef.current));
       if (sync.success && sync.data) syncCursorRef.current = sync.data.nextCursor;
       const res = await msgController.getMessages(authHeader, conversationId);
       if (res.success && res.data) {
@@ -684,12 +684,12 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
 
         setUploadProgress('Uploading file bytes...');
         const arrayBuf = await fileToUpload.arrayBuffer();
-        const buffer = Buffer.from(arrayBuf);
+        const blob = new Blob([arrayBuf], { type: fileToUpload.type || 'application/octet-stream' });
 
         const uploadRes = await mediaController.uploadData(
           authHeader,
           initRes.data.attachmentId,
-          buffer,
+          blob,
           fileToUpload.type
         );
 
@@ -950,16 +950,20 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
   const renderReceiptIcon = (status: MessageStatus) => {
     switch (status) {
       case MessageStatus.READ:
-        return <CheckCheck className="w-3.5 h-3.5 text-[#D4AF37]" title="Read" />;
+        return <CheckCheck className="w-3.5 h-3.5 text-[#D4AF37]" aria-label="Read" />;
       case MessageStatus.DELIVERED:
-        return <CheckCheck className="w-3.5 h-3.5 text-[#A5D2BC]" title="Delivered" />;
+        return <CheckCheck className="w-3.5 h-3.5 text-[#A5D2BC]" aria-label="Delivered" />;
       case MessageStatus.SENT:
-        return <Check className="w-3.5 h-3.5 text-[#A5D2BC]" title="Sent" />;
+        return <Check className="w-3.5 h-3.5 text-[#A5D2BC]" aria-label="Sent" />;
       case MessageStatus.SENDING:
-        return <Clock className="w-3 h-3 text-[#677E73] animate-pulse" title="Sending..." />;
+        return <Clock className="w-3 h-3 text-[#677E73] animate-pulse" aria-label="Sending..." />;
       default:
         return <Check className="w-3.5 h-3.5 text-[#677E73]" />;
     }
+  };
+
+  const parseMessageStatus = (status: string): MessageStatus => {
+    return Object.values(MessageStatus).find((value) => value === status) || MessageStatus.SENT;
   };
 
   const isOnline = otherPresence.status === 'online';
@@ -973,7 +977,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
     !isCallerAdminOrOwner;
 
   const startVoiceRoom = (type: 'voice' | 'video') => {
-    if (selectedConversation.type === ConversationType.GROUP) setVoiceRoomType(type);
+    if (selectedConversation?.type === ConversationType.GROUP) setVoiceRoomType(type);
     else alert(`${type === 'video' ? 'Video' : 'Voice'} call engine connected to WebRTC bridge.`);
   };
 
@@ -1059,7 +1063,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     <Avatar
                       name={conv.title}
                       size="md"
-                      status={!isGroup && conv.otherParticipant?.presenceStatus === 'online' ? 'online' : 'offline'}
+                      status={!isGroup && conv.id === selectedConversationId && isOnline ? 'online' : 'offline'}
                     />
                   </div>
 
@@ -1077,7 +1081,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                     <div className="flex items-center justify-between">
                       <p className="text-[11.5px] text-[#9AAFA5] truncate max-w-[160px] flex items-center gap-1">
                         {conv.lastMessage?.senderId === user?.userId && conv.lastMessage?.status && (
-                          <span>{renderReceiptIcon(conv.lastMessage.status)}</span>
+                          <span>{renderReceiptIcon(parseMessageStatus(conv.lastMessage.status))}</span>
                         )}
                         <span>{conv.lastMessage ? conv.lastMessage.content : isGroup ? 'Group created' : 'No messages yet'}</span>
                       </p>
@@ -1431,7 +1435,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
                               {msg.replyTo?.senderId === user?.userId
                                 ? 'You'
                                 : selectedConversation.type === ConversationType.GROUP
-                                ? activeConversationDetail?.members?.find((m) => m.userId === msg.replyTo?.senderId)?.displayName || 'Member'
+                                ? activeConversationDetail?.members?.find((m) => m.userId === msg.replyTo?.senderId)?.user?.fullName || 'Member'
                                 : selectedConversation.title}
                             </p>
                             <p className="text-[11px] text-white/80 truncate">
@@ -1749,8 +1753,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
             <EmptyState
               title="No Conversation Selected"
               description="Choose a conversation from the sidebar or click 'New Chat' to start messaging."
-              actionLabel="Start New Chat"
-              onAction={() => setIsNewChatModalOpen(true)}
+              action={{ label: 'Start New Chat', onClick: () => setIsNewChatModalOpen(true) }}
             />
           </div>
         )}
@@ -1868,8 +1871,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
         <ForwardMessageModal
           isOpen={Boolean(forwardingMessage)}
           onClose={() => setForwardingMessage(null)}
+          messageToForward={forwardingMessage}
           conversations={conversations}
-          currentConversationId={selectedConversationId || ''}
           onForward={handleForwardMessage}
         />
       )}
@@ -1879,6 +1882,7 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
         <DeleteMessageModal
           isOpen={Boolean(deletingMessage)}
           onClose={() => setDeletingMessage(null)}
+          message={deletingMessage}
           canDeleteForEveryone={canDeleteForEveryone(deletingMessage)}
           onDelete={handleDeleteMessage}
         />
@@ -1889,8 +1893,8 @@ export const WebChatView: React.FC<WebChatViewProps> = ({ initialTargetUserId })
         <MessageDetailsModal
           isOpen={Boolean(detailsMessage)}
           onClose={() => setDetailsMessage(null)}
+          message={detailsMessage}
           conversationId={selectedConversationId}
-          messageId={detailsMessage.id}
           authHeader={authHeader}
         />
       )}

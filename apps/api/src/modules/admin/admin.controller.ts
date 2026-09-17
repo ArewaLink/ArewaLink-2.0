@@ -1,4 +1,5 @@
-import { AdminPermission, ApiErrorEnvelope, ApiResponseEnvelope, AdminAuditEvent, AdminDashboardSummary, DeviceSecurityRecord, ModerationCase, ModerationCaseStatus, ModerationDecision, UserAccount, UserRole } from '../../../../../packages/shared-types/src/index.ts';
+import { AdminPermission, ApiErrorEnvelope, ApiResponseEnvelope, AdminAuditEvent, AdminDashboardSummary, ModerationCase, ModerationCaseStatus, ModerationDecision, UserAccount, UserRole } from '../../../../../packages/shared-types/src/index.ts';
+import type { DeviceSecurityRecord } from '../../../../../packages/shared-types/src/security.ts';
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { AdminService } from './admin.service.ts';
 

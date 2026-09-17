@@ -51,7 +51,7 @@ export async function testBroadcastChannelsFoundation(): Promise<{ name: string;
     let delivered = false;
     realtime.on('socket:channel-subscriber:channel:publication.created', () => { delivered = true; });
     realtime.handleConnection('channel-subscriber', `Bearer ${subscriberLogin.data?.tokens.accessToken}`);
-    realtime.subscribeToChannelRoom('channel-subscriber', channelId, subscriberId);
+    realtime.subscribeToChannelRoom('channel-subscriber', channelId);
     await channels.publish(channelId, ownerId, { content: 'Realtime update' });
     if (!delivered) throw new Error('Authorized subscriber did not receive realtime publication');
 

@@ -6,10 +6,10 @@ import { PostgresCreatorRepository } from '../../apps/api/src/modules/creator/cr
 
 export async function testCreatorFoundation(): Promise<{ name: string; passed: boolean; error?: string }> {
   const pool = getDatabasePool();
-  const ownerId = randomUUID();
-  const memberId = randomUUID();
-  const outsiderId = randomUUID();
-  const store = { findAccountById: (id: string) => [ownerId, memberId, outsiderId].includes(id) ? { id } : undefined } as any;
+  const ownerId = randomUUID() as `${string}-${string}-${string}-${string}-${string}`;
+  const memberId = randomUUID() as `${string}-${string}-${string}-${string}-${string}`;
+  const outsiderId = randomUUID() as `${string}-${string}-${string}-${string}-${string}`;
+  const store = { findAccountById: (id: `${string}-${string}-${string}-${string}-${string}`) => [ownerId, memberId, outsiderId].includes(id) ? { id } : undefined } as any;
   const repository = new PostgresCreatorRepository(pool);
   const service = new CreatorService(store, repository);
   let creatorId = '';

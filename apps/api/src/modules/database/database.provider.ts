@@ -10,7 +10,7 @@ export function getDatabasePool(): Pool {
 
 export async function queryDatabase<T extends QueryResultRow = QueryResultRow>(
     text: string,
-    values: readonly unknown[] = []
+    values: unknown[] = []
 ) {
     return getDatabasePool().query<T>(text, values);
 }

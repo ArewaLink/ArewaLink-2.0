@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import { getDatabasePool } from '../database/database.provider.ts';
-import { DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, SecurityEvent, SecurityEventType } from '../../../../../packages/shared-types/src/index.ts';
+import { DeviceSecurityRecord, DeviceTrustState, RecoveryRequest, SecurityEvent, SecurityEventType } from '../../../../../packages/shared-types/src/security.ts';
 import { SecurityRepository } from './security.repository.ts';
 
 export class PostgresSecurityRepository implements SecurityRepository {

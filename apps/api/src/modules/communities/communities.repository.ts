@@ -25,7 +25,13 @@ export class InMemoryCommunityRepository implements CommunityRepository {
     async create(ownerId: string, dto: CreateCommunityDTO) { return this.store.createCommunity(ownerId, dto); }
     async get(id: string, viewerId?: string) { return this.store.getCommunity(id, viewerId); }
     async list(viewerId: string, query?: CommunityListQuery) { return this.store.listCommunities(viewerId, query); }
-    async update(id: string, ownerId: string, dto: UpdateCommunityDTO) { return this.store.updateCommunity(id, ownerId, dto); }
+    async update(id: string, ownerId: string, dto: UpdateCommunityDTO) {
+        const community = this.store.getCommunity(id, ownerId);
+        if (!community.success || !community.community) return { success: false, error: community.error || 'Community not found', statusCode: community.statusCode || 404 };
+        if (community.community.ownerId !== ownerId) return { success: false, error: 'Only the community owner may update it', statusCode: 403 };
+        const updated = { ...community.community, ...dto, updatedAt: new Date().toISOString() };
+        return { success: true, community: updated, statusCode: 200 };
+    }
     async addMember(id: string, actorId: string, accountId: string) { return this.store.addCommunityMember(id, actorId, accountId); }
     async removeMember(id: string, actorId: string, accountId: string) { return this.store.removeCommunityMember(id, actorId, accountId); }
     async membership(id: string, accountId: string) { return this.store.getCommunityMembership(id, accountId); }

@@ -7,7 +7,7 @@ export interface RateLimitPolicy {
   windowMs: number;
   penaltyThreshold?: number;
   penaltyMs?: number;
-  scope: AbuseScope[];
+  readonly scope: readonly AbuseScope[];
 }
 
 export interface RateLimitSubject {

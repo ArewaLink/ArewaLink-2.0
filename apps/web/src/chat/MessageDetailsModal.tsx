@@ -104,25 +104,25 @@ export const MessageDetailsModal: React.FC<MessageDetailsModalProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#419E70]">
                   <CheckCheck className="w-4 h-4" />
-                  <span>Read by ({details.readBy.length})</span>
+                  <span>Read by ({details.recipientStatuses.filter((item) => item.status === 'read').length})</span>
                 </div>
-                {details.readBy.length === 0 ? (
+                {details.recipientStatuses.filter((item) => item.status === 'read').length === 0 ? (
                   <p className="text-[11px] text-[#9AAFA5] italic pl-5">Not read yet</p>
                 ) : (
                   <div className="space-y-1.5 pl-2">
-                    {details.readBy.map((item) => (
+                    {details.recipientStatuses.filter((item) => item.status === 'read').map((item) => (
                       <div
                         key={item.userId}
                         className="flex items-center justify-between p-2 rounded-lg bg-[#1D2823]/40 border border-[#24322B]/60"
                       >
                         <div className="flex items-center gap-2">
-                          <Avatar name={item.displayName || item.userId} size="xs" />
+                          <Avatar name={item.user?.fullName || item.userId} size="xs" />
                           <span className="text-xs text-white font-medium">
-                            {item.displayName || item.userId}
+                            {item.user?.fullName || item.userId}
                           </span>
                         </div>
                         <span className="text-[10px] text-[#9AAFA5]">
-                          {new Date(item.readAt).toLocaleTimeString([], {
+                          {new Date(item.readAt || '').toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
@@ -137,25 +137,25 @@ export const MessageDetailsModal: React.FC<MessageDetailsModalProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9AAFA5]">
                   <Check className="w-4 h-4" />
-                  <span>Delivered to ({details.deliveredTo.length})</span>
+                  <span>Delivered to ({details.recipientStatuses.filter((item) => item.status === 'delivered' || item.status === 'read').length})</span>
                 </div>
-                {details.deliveredTo.length === 0 ? (
+                {details.recipientStatuses.filter((item) => item.status === 'delivered' || item.status === 'read').length === 0 ? (
                   <p className="text-[11px] text-[#9AAFA5] italic pl-5">Not delivered yet</p>
                 ) : (
                   <div className="space-y-1.5 pl-2">
-                    {details.deliveredTo.map((item) => (
+                    {details.recipientStatuses.filter((item) => item.status === 'delivered' || item.status === 'read').map((item) => (
                       <div
                         key={item.userId}
                         className="flex items-center justify-between p-2 rounded-lg bg-[#1D2823]/40 border border-[#24322B]/60"
                       >
                         <div className="flex items-center gap-2">
-                          <Avatar name={item.displayName || item.userId} size="xs" />
+                          <Avatar name={item.user?.fullName || item.userId} size="xs" />
                           <span className="text-xs text-white font-medium">
-                            {item.displayName || item.userId}
+                            {item.user?.fullName || item.userId}
                           </span>
                         </div>
                         <span className="text-[10px] text-[#9AAFA5]">
-                          {new Date(item.deliveredAt).toLocaleTimeString([], {
+                          {new Date(item.deliveredAt || '').toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}

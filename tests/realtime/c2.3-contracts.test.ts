@@ -17,6 +17,7 @@ import type {
 } from '../../packages/shared-types/src/realtime-transport.ts';
 import { REALTIME_PROTOCOL_VERSION as PROTOCOL_VERSION } from '../../packages/shared-types/src/realtime-transport.ts';
 import type { VoiceRoom, VoiceRoomParticipant } from '../../packages/shared-types/src/call.ts';
+import { CallEndReason, CallType } from '../../packages/shared-types/src/enums.ts';
 
 const now = '2026-09-15T12:00:00.000Z';
 const connectionContext = {
@@ -186,14 +187,14 @@ const eventEnvelopes: RealtimeEventEnvelopeUnion[] = [
     callId: 'call_123',
     conversationId: 'conversation_123',
     caller: { id: 'user_123', handle: 'amina', displayName: 'Amina' },
-    type: 'audio',
+    type: CallType.AUDIO,
     createdAt: now,
   }),
   createEnvelope('call:ringing', 'call:call_123', 2, { callId: 'call_123', conversationId: 'conversation_123', calleeId: 'user_456' }),
   createEnvelope('call:accepted', 'call:call_123', 3, { callId: 'call_123', conversationId: 'conversation_123', calleeId: 'user_456' }),
   createEnvelope('call:connecting', 'call:call_123', 4, { callId: 'call_123', conversationId: 'conversation_123' }),
   createEnvelope('call:connected', 'call:call_123', 5, { callId: 'call_123', conversationId: 'conversation_123', answeredAt: now }),
-  createEnvelope('call:ended', 'call:call_123', 6, { callId: 'call_123', conversationId: 'conversation_123', endedBy: 'user_123', reason: 'normal', durationSeconds: 10 }),
+  createEnvelope('call:ended', 'call:call_123', 6, { callId: 'call_123', conversationId: 'conversation_123', endedBy: 'user_123', reason: CallEndReason.NORMAL, durationSeconds: 10 }),
   createEnvelope('call:busy', 'call:call_123', 7, { callId: 'call_123', calleeId: 'user_456', reason: 'busy' }),
   createEnvelope('call:timeout', 'call:call_123', 8, { callId: 'call_123', conversationId: 'conversation_123' }),
   createEnvelope('call:signal', 'call:call_123', 9, {
