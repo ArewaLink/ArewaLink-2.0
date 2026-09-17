@@ -112,4 +112,11 @@ export class ApiController {
   @Get('calls/config') rtcConfig(@Headers('authorization') auth: string | undefined) { return this.calls.getRtcConfig(auth); }
   @Get('calls/history') callHistory(@Headers('authorization') auth: string | undefined, @Query() query: any) { return this.calls.getCallHistory(auth, query); }
   @Get('calls/:id') callSession(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.calls.getCallSession(auth, id); }
+
+  @Post('voice-rooms') createVoiceRoom(@Headers('authorization') auth: string | undefined, @Body() body: any) { return this.calls.createVoiceRoom(auth, body); }
+  @Get('voice-rooms/:id') getVoiceRoom(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.calls.getVoiceRoom(auth, id); }
+  @Post('voice-rooms/:id/join') joinVoiceRoom(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.calls.joinVoiceRoom(auth, id, body); }
+  @Post('voice-rooms/:id/leave') leaveVoiceRoom(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: { deviceId: string }) { return this.calls.leaveVoiceRoom(auth, id, body.deviceId); }
+  @Patch('voice-rooms/:id/media') updateVoiceRoomMedia(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: { isMuted?: boolean; isVideoOff?: boolean }) { return this.calls.updateVoiceRoomMedia(auth, { roomId: id, ...body }); }
+  @Delete('voice-rooms/:id') endVoiceRoom(@Headers('authorization') auth: string | undefined, @Param('id') id: string) { return this.calls.endVoiceRoom(auth, id); }
 }

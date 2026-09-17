@@ -148,7 +148,7 @@ export class BrowserCallsService {
   createVoiceRoom(auth: string | undefined, body: unknown) { return request('/api/v1/voice-rooms', auth, json(body)); }
   getVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}`, auth); }
   joinVoiceRoom(auth: string | undefined, roomId: string, body: unknown) { return request(`/api/v1/voice-rooms/${roomId}/join`, auth, json(body)); }
-  leaveVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}/leave`, auth, json({})); }
+  leaveVoiceRoom(auth: string | undefined, roomId: string, deviceId: string) { return request(`/api/v1/voice-rooms/${roomId}/leave`, auth, json({ deviceId })); }
   updateVoiceRoomMedia(auth: string | undefined, roomId: string, body: unknown) { return request(`/api/v1/voice-rooms/${roomId}/media`, auth, { ...json(body), method: 'PATCH' }); }
   endVoiceRoom(auth: string | undefined, roomId: string) { return request(`/api/v1/voice-rooms/${roomId}`, auth, { method: 'DELETE' }); }
 }

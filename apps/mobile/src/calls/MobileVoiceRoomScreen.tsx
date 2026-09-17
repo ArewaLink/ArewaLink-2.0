@@ -26,7 +26,7 @@ export const MobileVoiceRoomScreen: React.FC<MobileVoiceRoomScreenProps> = ({ cu
       if (!joined.success || !joined.data) { setError(joined.error || 'Unable to join room'); return; }
       setRoom(joined.data);
     })();
-    return () => { if (createdRoomId) void calls.leaveVoiceRoom(currentUserId, createdRoomId); };
+    return () => { if (createdRoomId) void calls.leaveVoiceRoom(currentUserId, createdRoomId, deviceId); };
   }, [conversationId, currentUserId]);
 
   const toggleMute = async () => {
@@ -35,7 +35,7 @@ export const MobileVoiceRoomScreen: React.FC<MobileVoiceRoomScreenProps> = ({ cu
     if (result.success) { setMuted(!muted); const updated = await calls.getVoiceRoom(currentUserId, room.id); setRoom(updated.data || room); }
   };
 
-  const leave = () => { if (room) void calls.leaveVoiceRoom(currentUserId, room.id); onClose(); };
+  const leave = () => { if (room) void calls.leaveVoiceRoom(currentUserId, room.id, deviceId); onClose(); };
   const end = () => { if (room) void calls.endVoiceRoom(currentUserId, room.id); onClose(); };
 
   return <div className="absolute inset-0 z-50 bg-[#0A0E0C] p-5 text-white">
