@@ -1,12 +1,12 @@
 import { AuthStore } from '../auth/auth.store.ts';
 import { AnalyticsEvent, AnalyticsEventIngestion, AnalyticsEventQuery, AnalyticsSummary } from '../../../../../packages/shared-types/src/analytics.ts';
-import { AnalyticsRepository, PostgresAnalyticsRepository } from './analytics.repository.ts';
+import { AnalyticsRepository, InMemoryAnalyticsRepository, PostgresAnalyticsRepository } from './analytics.repository.ts';
 
 const categories = new Set(['auth', 'profile', 'social', 'chat', 'channel', 'creator', 'marketplace', 'commerce', 'wallet', 'premium', 'advertising', 'system']);
 const sensitiveKey = /(password|secret|token|api[_-]?key|credential|card|cvv|private[_-]?key|message[_-]?body|chat[_-]?content|attachment[_-]?content)/i;
 
 export class AnalyticsService {
-  constructor(private store: AuthStore = AuthStore.getInstance(), private repository: AnalyticsRepository = new PostgresAnalyticsRepository()) {}
+  constructor(private store: AuthStore = AuthStore.getInstance(), private repository: AnalyticsRepository = defaultAnalyticsRepository()) {}
 
   async ingest(requesterUserId: string | undefined, event: AnalyticsEventIngestion): Promise<AnalyticsEvent> {
     if (event.actorUserId && event.actorUserId !== requesterUserId) throw new Error('ANALYTICS_ACTOR_FORBIDDEN');
@@ -26,6 +26,12 @@ export class AnalyticsService {
   }
 
   private assertAccount(userId: string): void { if (!this.store.findAccountById(userId)) throw new Error('ANALYTICS_ACCESS_DENIED'); }
+}
+
+function defaultAnalyticsRepository(): AnalyticsRepository {
+  return process.env.ANALYTICS_REPOSITORY === 'memory' || process.env.SEARCH_REPOSITORY === 'memory'
+    ? new InMemoryAnalyticsRepository()
+    : new PostgresAnalyticsRepository();
 }
 
 function validateEvent(event: AnalyticsEventIngestion): void {

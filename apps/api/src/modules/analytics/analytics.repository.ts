@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '../database/database.provider.ts';
 import { AnalyticsAggregate, AnalyticsEvent, AnalyticsEventIngestion, AnalyticsEventQuery, AnalyticsSummary } from '../../../../../packages/shared-types/src/analytics.ts';
 
@@ -6,6 +7,71 @@ export interface AnalyticsRepository {
   ingest(event: AnalyticsEventIngestion): Promise<AnalyticsEvent>;
   queryEvents(query: AnalyticsEventQuery): Promise<AnalyticsEvent[]>;
   summarize(query: Pick<AnalyticsEventQuery, 'from' | 'to' | 'actorUserId'>): Promise<AnalyticsSummary>;
+}
+
+export class InMemoryAnalyticsRepository implements AnalyticsRepository {
+  private readonly events: AnalyticsEvent[] = [];
+
+  async ingest(event: AnalyticsEventIngestion): Promise<AnalyticsEvent> {
+    const stored: AnalyticsEvent = {
+      id: randomUUID(),
+      eventName: event.eventName,
+      category: event.category,
+      eventVersion: event.eventVersion ?? 1,
+      actorUserId: event.actorUserId,
+      anonymousId: event.anonymousId,
+      sessionId: event.sessionId,
+      deviceId: event.deviceId,
+      platform: event.platform,
+      appVersion: event.appVersion,
+      correlationId: event.correlationId,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      properties: event.properties ?? {},
+      occurredAt: event.occurredAt ?? new Date().toISOString(),
+      ingestedAt: new Date().toISOString(),
+      source: event.source ?? 'application',
+      status: 'accepted',
+      idempotencyKey: event.idempotencyKey,
+    };
+    this.events.push(stored);
+    return stored;
+  }
+
+  async queryEvents(query: AnalyticsEventQuery): Promise<AnalyticsEvent[]> {
+    const filtered = this.events.filter((event) => {
+      if (query.actorUserId && event.actorUserId !== query.actorUserId) return false;
+      if (query.eventName && event.eventName !== query.eventName) return false;
+      if (query.category && event.category !== query.category) return false;
+      if (query.entityType && event.entityType !== query.entityType) return false;
+      if (query.entityId && event.entityId !== query.entityId) return false;
+      if (query.sessionId && event.sessionId !== query.sessionId) return false;
+      if (query.from && event.occurredAt < query.from) return false;
+      if (query.to && event.occurredAt >= query.to) return false;
+      return true;
+    }).sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
+    const offset = Math.max(query.offset ?? 0, 0);
+    const limit = Math.min(Math.max(query.limit ?? 100, 1), 500);
+    return filtered.slice(offset, offset + limit);
+  }
+
+  async summarize(query: Pick<AnalyticsEventQuery, 'from' | 'to' | 'actorUserId'>): Promise<AnalyticsSummary> {
+    const events = await this.queryEvents(query);
+    const aggregate = (selector: (event: AnalyticsEvent) => string | undefined): AnalyticsAggregate[] => {
+      const counts = new Map<string, number>();
+      for (const event of events) {
+        const key = selector(event);
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return [...counts.entries()].map(([key, count]) => ({ key, count })).sort((left, right) => right.count - left.count || left.key.localeCompare(right.key));
+    };
+    return {
+      totalEvents: events.length,
+      byCategory: aggregate((event) => event.category),
+      byEventName: aggregate((event) => event.eventName).slice(0, 20),
+      dailyCounts: aggregate((event) => event.occurredAt.slice(0, 10)),
+    };
+  }
 }
 
 function parse(row: any): AnalyticsEvent {
