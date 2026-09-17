@@ -61,8 +61,8 @@ export async function testGlobalSearchFoundation(): Promise<{ name: string; pass
         if (invalidQuery.success) {
             return { name, passed: false, error: 'Invalid short query was not rejected' };
         }
-        if (invalidQuery.success) throw new Error('Invalid query unexpectedly succeeded');
-        if (!('statusCode' in invalidQuery) || invalidQuery.statusCode !== 400) {
+        const invalidStatusCode = 'statusCode' in invalidQuery ? invalidQuery.statusCode : undefined;
+        if (invalidStatusCode !== 400) {
             return { name, passed: false, error: 'Invalid short query was not rejected' };
         }
 

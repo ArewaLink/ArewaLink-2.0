@@ -39,8 +39,8 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     if (invalidQuery.success) {
       throw new Error('Search should reject short/invalid queries');
     }
-    if (invalidQuery.success) throw new Error('Invalid query unexpectedly succeeded');
-    if (!('statusCode' in invalidQuery) || invalidQuery.statusCode !== 400) {
+    const invalidStatusCode = 'statusCode' in invalidQuery ? invalidQuery.statusCode : undefined;
+    if (invalidStatusCode !== 400) {
       throw new Error('Search should reject short/invalid queries');
     }
 
@@ -71,8 +71,8 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     if (emptyQuery.success) {
       throw new Error('Empty search query should be rejected');
     }
-    if (emptyQuery.success) throw new Error('Empty query unexpectedly succeeded');
-    if (!('statusCode' in emptyQuery) || emptyQuery.statusCode !== 400) {
+    const emptyStatusCode = 'statusCode' in emptyQuery ? emptyQuery.statusCode : undefined;
+    if (emptyStatusCode !== 400) {
       throw new Error('Empty search query should be rejected');
     }
 

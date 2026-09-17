@@ -45,9 +45,8 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { WebNotificationsCenter } from '../../apps/web/src/notifications/WebNotificationsCenter.tsx';
 import { WebNotificationPreferencesModal } from '../../apps/web/src/notifications/WebNotificationPreferencesModal.tsx';
 
-const isNotificationPreferences = (
-  value: NotificationPreferences | { data?: NotificationPreferences }
-): value is NotificationPreferences => 'userId' in value && 'messages' in value;
+const isNotificationPreferences = (value: NotificationPreferences | undefined): value is NotificationPreferences =>
+  value !== undefined && 'userId' in value && 'messages' in value;
 import { BrowserNotificationsService } from '../lib/browserApi.ts';
 
 interface RecentPushPayload {
@@ -105,7 +104,7 @@ export const AlertCenterExplorer: React.FC = () => {
       notifService.getDeviceTokens(undefined),
       notifService.getUnreadCount(undefined),
     ]);
-    const loadedPreferences = 'data' in preferencesResult ? preferencesResult.data : preferencesResult;
+    const loadedPreferences = preferencesResult.data;
     if (loadedPreferences && isNotificationPreferences(loadedPreferences)) setPreferences(loadedPreferences);
     setDeviceTokens(tokensResult.data ?? []);
     setUnreadCount(unreadResult.unreadCount ?? 0);
@@ -117,7 +116,7 @@ export const AlertCenterExplorer: React.FC = () => {
 
   const updatePreferences = async (updates: UpdateNotificationPreferencesDTO) => {
     const result = await notifService.updatePreferences(undefined, updates);
-    const updated = 'data' in result ? result.data : result;
+    const updated = result.data;
     if (updated && isNotificationPreferences(updated)) setPreferences(updated);
     return updated;
   };
