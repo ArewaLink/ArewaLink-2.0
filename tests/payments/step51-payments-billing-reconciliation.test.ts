@@ -100,9 +100,17 @@ export async function testStep51PaymentsBillingReconciliation(): Promise<{ name:
     await service.processWebhook(provider.name, signature, webhookPayload);
     await service.processWebhook(provider.name, signature, webhookPayload);
 
-    const unavailable = new Step51Service(store, paymentService, new InMemoryStep51Repository(), [new (class extends TestProvider { readonly name = 'test-provider'; validateConfiguration() { return { name: this.name, enabled: false }; } async initialize() { return { provider: this.name, status: 'unavailable' as const, failureCode: 'PROVIDER_NOT_CONFIGURED' }; } })()], analytics);
-    const unavailablePayment = await unavailable.initializePayment(userId, { amountMinor: 1, purpose: 'coins_purchase', provider: 'unavailable', idempotencyKey: 'unavailable-1' });
+    const unavailable = new Step51Service(store, paymentService, new InMemoryStep51Repository(), [new (class implements Step51PaymentProvider { readonly name = 'paystack'; validateConfiguration() { return { name: this.name, enabled: false }; } async initialize() { return { provider: this.name, status: 'unavailable' as const, failureCode: 'PROVIDER_NOT_CONFIGURED' }; } async initializePayment() { return {}; } async verifyPayment(providerReference: string) { return { status: 'successful' as const, providerReference }; } async refundPayment() { return { provider: this.name, status: 'succeeded' as const, providerReference: 'refund-ref-1' }; } async verifyWebhook(_signature: string | undefined, _payload: Record<string, unknown>): Promise<VerifiedPaymentWebhook> { throw new Error('PROVIDER_NOT_CONFIGURED'); } })()], analytics);
+    const unavailablePayment = await unavailable.initializePayment(userId, { amountMinor: 1, purpose: 'coins_purchase', provider: 'paystack', idempotencyKey: 'unavailable-1' });
     if (unavailablePayment.providerConfigured || unavailablePayment.transaction.status !== 'pending') throw new Error('Provider unavailable state was not explicit');
+
+    let unsupportedProviderRejected = false;
+    try {
+      await unavailable.initializePayment(userId, { amountMinor: 1, purpose: 'coins_purchase', provider: 'unknown-provider', idempotencyKey: 'unknown-provider-1' });
+    } catch (error: any) {
+      unsupportedProviderRejected = error.message === 'PAYMENT_PROVIDER_UNSUPPORTED';
+    }
+    if (!unsupportedProviderRejected) throw new Error('Unknown payment provider was not rejected');
 
     return { name, passed: true };
   } catch (error: any) { return { name, passed: false, error: error?.message || String(error) }; }
