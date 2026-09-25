@@ -26,6 +26,7 @@ import {
 import { AuthGuard } from '../auth/auth.guard.ts';
 import { InMemoryPresenceRepository, PresenceRepository, PostgresPresenceRepository } from './presence.repository.ts';
 import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
+import { CanonicalRealtimeEvent, RealtimeEventHistory } from './realtime-event-history.ts';
 
 export interface ConnectedClient {
   socketId: string;
@@ -63,19 +64,22 @@ export class RealtimeService {
   private typingIndicators: Map<string, TypingState> = new Map(); // "convId:userId" -> TypingState
   private store: AuthStore;
   private presenceRepository: PresenceRepository;
+  private readonly eventHistory: RealtimeEventHistory;
+  private readonly replayMetadata = new WeakMap<object, CanonicalRealtimeEvent>();
   private abuse = new AbuseControlService();
   private readonly heartbeatIntervalMs = 30000;
   private readonly staleAfterMs = 90000;
   private readonly minimumHeartbeatIntervalMs = 5000;
   private readonly staleSweepInterval: NodeJS.Timeout;
 
-  constructor(store?: AuthStore, presenceRepository?: PresenceRepository) {
+  constructor(store?: AuthStore, presenceRepository?: PresenceRepository, eventHistory: RealtimeEventHistory = new RealtimeEventHistory()) {
     this.store = store || AuthStore.getInstance();
     this.presenceRepository = presenceRepository || (
       process.env.PRESENCE_REPOSITORY === 'postgres'
         ? new PostgresPresenceRepository()
         : new InMemoryPresenceRepository()
     );
+    this.eventHistory = eventHistory;
     this.staleSweepInterval = setInterval(() => this.expireStaleConnections(), this.heartbeatIntervalMs);
     this.staleSweepInterval.unref?.();
   }
@@ -119,11 +123,14 @@ export class RealtimeService {
   }
 
   public emitToSocket(socketId: string, event: string, payload: any): void {
+    const ownsReplayMetadata = this.prepareReplayMetadata(event, payload);
     this.emit(`socket:${socketId}:${event}`, payload);
     this.emit(event, { ...payload, targetSocketId: socketId });
+    if (ownsReplayMetadata) this.replayMetadata.delete(payload);
   }
 
   public emitToRoom(roomId: string, event: string, payload: any, excludeSocketId?: string): void {
+    const ownsReplayMetadata = this.prepareReplayMetadata(event, payload);
     const sockets = this.roomSubscriptions.get(roomId);
     if (sockets) {
       for (const sId of sockets) {
@@ -133,9 +140,11 @@ export class RealtimeService {
       }
     }
     this.emit(event, { ...payload, roomId, excludeSocketId });
+    if (ownsReplayMetadata) this.replayMetadata.delete(payload);
   }
 
   public emitToUser(userId: string, event: string, payload: any): void {
+    const ownsReplayMetadata = this.prepareReplayMetadata(event, payload);
     const sockets = this.userToSockets.get(userId);
     if (sockets) {
       for (const sId of sockets) {
@@ -144,6 +153,7 @@ export class RealtimeService {
     }
     this.emit(event, { ...payload, targetUserId: userId });
     this.emit(`user:${userId}:${event}`, payload);
+    if (ownsReplayMetadata) this.replayMetadata.delete(payload);
   }
 
   // ============================================================================
@@ -495,9 +505,26 @@ export class RealtimeService {
   }
 
   public emitToAuthorizedRoom(roomId: string, event: string, payload: any): void {
+    const ownsReplayMetadata = this.prepareReplayMetadata(event, payload);
     const sockets = this.roomSubscriptions.get(roomId);
-    if (!sockets) return;
-    for (const socketId of sockets) this.emitToSocket(socketId, event, payload);
+    if (sockets) for (const socketId of sockets) this.emitToSocket(socketId, event, payload);
+    if (ownsReplayMetadata) this.replayMetadata.delete(payload);
+  }
+
+  public getReplayMetadata(payload: unknown): CanonicalRealtimeEvent | undefined {
+    return payload !== null && typeof payload === 'object' ? this.replayMetadata.get(payload) : undefined;
+  }
+
+  public getEventHistory(): RealtimeEventHistory {
+    return this.eventHistory;
+  }
+
+  private prepareReplayMetadata(event: string, payload: unknown): boolean {
+    if (payload === null || typeof payload !== 'object' || this.replayMetadata.has(payload)) return false;
+    const canonical = this.eventHistory.record(event, payload as Record<string, unknown>);
+    if (!canonical) return false;
+    this.replayMetadata.set(payload, canonical);
+    return true;
   }
 
   public emitToAuthorizedLiveLocation(sessionId: string, event: string, payload: any, allowTerminal = false): void {

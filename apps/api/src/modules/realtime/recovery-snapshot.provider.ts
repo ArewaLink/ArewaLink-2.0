@@ -1,9 +1,11 @@
 import type { AuthenticatedUserContext } from '../auth/auth.guard.ts';
 import { CallsService } from '../calls/calls.service.ts';
-import type { RealtimeRecoverySnapshot } from '../../../../../packages/shared-types/src/realtime-transport.ts';
+import type { RecoveryResult, RealtimeRecoverySnapshot } from '../../../../../packages/shared-types/src/realtime-transport.ts';
 import { RealtimeService } from './realtime.service.ts';
 
-export type RecoverySnapshot = RealtimeRecoverySnapshot & {
+export type RecoverySnapshot = Omit<RealtimeRecoverySnapshot, 'transientEventsRestored'> & {
+  transientEventsRestored: boolean;
+  recoveryResults?: RecoveryResult[];
   rooms: RealtimeRecoverySnapshot['rooms'] & {
     roomStates?: Array<Record<string, unknown>>;
   };

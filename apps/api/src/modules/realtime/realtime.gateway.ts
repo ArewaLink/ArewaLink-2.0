@@ -12,9 +12,11 @@ import {
   RealtimeCommand,
   RealtimeErrorCode,
   RealtimeEventEnvelopeUnion,
+  RecoveryResumeCommandPayload,
   RealtimeStreamId,
 } from '../../../../../packages/shared-types/src/realtime-transport.ts';
 import { validateRealtimeFrame } from './realtime.protocol.ts';
+import { CanonicalRealtimeEvent } from './realtime-event-history.ts';
 
 const require = createRequire(import.meta.url);
 const { WebSocketServer } = require('ws') as {
@@ -153,8 +155,9 @@ export class RealtimeGateway {
     for (const [internalEvent, eventType] of Object.entries(eventMap)) {
       const event = `socket:${connection.connectionId}:${internalEvent}`;
       const listener = (payload: unknown) => {
+        const canonical = this.realtime.getReplayMetadata(payload);
         const normalized = this.normalizePayload(eventType, payload);
-        if (normalized !== undefined) this.sendEvent(connection, eventType, normalized);
+        if (normalized !== undefined) this.sendEvent(connection, eventType, normalized, undefined, canonical);
       };
       this.realtime.on(event, listener);
       connection.listeners.push({ event, listener });
@@ -228,14 +231,24 @@ export class RealtimeGateway {
         this.sendAck(connection, command.correlationId, true);
         return;
       }
-      case 'recovery:resume':
-        this.sendEvent(connection, 'recovery:snapshot', this.recoverySnapshots.getSnapshot(
+      case 'recovery:resume': {
+        const replay = await this.replay(connection, command.payload.cursors);
+        for (const event of replay.events) {
+          this.sendEvent(connection, event.eventType, event.payload, command.correlationId, event);
+        }
+        const snapshot = this.recoverySnapshots.getSnapshot(
           connection.user,
           connection.connectionId,
           command.payload.clientGeneration,
           command.correlationId,
-        ) as unknown as Record<string, unknown>, command.correlationId);
+        );
+        this.sendEvent(connection, 'recovery:snapshot', {
+          ...snapshot,
+          transientEventsRestored: replay.succeeded,
+          ...(replay.results.length > 0 ? { recoveryResults: replay.results } : {}),
+        } as unknown as Record<string, unknown>, command.correlationId);
         return;
+      }
       case 'connection:reauthenticate':
         this.sendError(connection, 'AUTHENTICATION_FAILED', 'Reauthentication is not implemented in C2.4.', false, command.correlationId);
         return;
@@ -244,15 +257,15 @@ export class RealtimeGateway {
     }
   }
 
-  private sendEvent(connection: GatewayConnection, eventType: string, payload: Record<string, unknown>, correlationId?: string): void {
-    const streamId = this.streamFor(connection, payload);
-    const sequence = (connection.sequences.get(streamId) || 0) + 1;
-    connection.sequences.set(streamId, sequence);
+  private sendEvent(connection: GatewayConnection, eventType: string, payload: Record<string, unknown>, correlationId?: string, canonical?: CanonicalRealtimeEvent): void {
+    const streamId = canonical?.streamId || this.streamFor(connection, payload);
+    const sequence = canonical?.sequence || (connection.sequences.get(streamId) || 0) + 1;
+    if (!canonical) connection.sequences.set(streamId, sequence);
     const envelope = {
       version: REALTIME_PROTOCOL_VERSION,
-      eventId: `evt_${randomUUID()}`,
+      eventId: canonical?.eventId || `evt_${randomUUID()}`,
       eventType,
-      occurredAt: new Date().toISOString(),
+      occurredAt: canonical?.occurredAt || new Date().toISOString(),
       streamId,
       sequence,
       correlationId,
@@ -263,6 +276,32 @@ export class RealtimeGateway {
       payload,
     } as RealtimeEventEnvelopeUnion;
     connection.socket.send(JSON.stringify(envelope));
+  }
+
+  private async replay(
+    connection: GatewayConnection,
+    cursors: RecoveryResumeCommandPayload['cursors'],
+  ): Promise<{ succeeded: boolean; events: CanonicalRealtimeEvent[]; results: Array<{ kind: 'cursor_expired' | 'sequence_gap'; cursor: { streamId: RealtimeStreamId; sequence: number }; reconciliationRequired: true }> }> {
+    const supportedCursors = cursors.filter((cursor) => cursor.streamId.startsWith('call:') || cursor.streamId.startsWith('voice-room:'));
+    if (supportedCursors.length === 0) return { succeeded: false, events: [], results: [] };
+
+    const history = this.realtime.getEventHistory();
+    const events: CanonicalRealtimeEvent[] = [];
+    const results: Array<{ kind: 'cursor_expired' | 'sequence_gap'; cursor: { streamId: RealtimeStreamId; sequence: number }; reconciliationRequired: true }> = [];
+    for (const cursor of supportedCursors) {
+      if (!(await this.isReplayAuthorized(connection, cursor.streamId))) return { succeeded: false, events: [], results: [] };
+      const result = history.replay(cursor);
+      if (result.kind === 'replayed') events.push(...result.events);
+      else results.push(result);
+    }
+    if (results.length > 0) return { succeeded: false, events: [], results };
+    return { succeeded: true, events, results };
+  }
+
+  private async isReplayAuthorized(connection: GatewayConnection, streamId: RealtimeStreamId): Promise<boolean> {
+    if (streamId.startsWith('voice-room:')) return this.realtime.isSocketSubscribed(connection.connectionId, streamId);
+    const callId = streamId.slice('call:'.length);
+    return (await this.calls.getCallSession(connection.user.userId, callId)).success;
   }
 
   private sendAck(connection: GatewayConnection, correlationId: string, success: true): void {

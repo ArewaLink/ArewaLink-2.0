@@ -34,8 +34,10 @@ class RealtimeAuthoritativeSnapshot {
   final Set<String> subscribedRooms;
   final Map<String, dynamic>? currentCall;
   final Map<String, dynamic>? presence;
+  final bool transientEventsRestored;
+  final List<Map<String, dynamic>> recoveryResults;
 
-  const RealtimeAuthoritativeSnapshot({required this.connectionState, this.context, this.subscribedRooms = const {}, this.currentCall, this.presence});
+  const RealtimeAuthoritativeSnapshot({required this.connectionState, this.context, this.subscribedRooms = const {}, this.currentCall, this.presence, this.transientEventsRestored = false, this.recoveryResults = const []});
 }
 
 typedef RealtimeSnapshotReconciler = Future<void> Function(RealtimeAuthoritativeSnapshot snapshot);
@@ -132,6 +134,10 @@ class RealtimeRecoveryCoordinator {
     if (streamId is String && sequence is int) {
       final last = _streamSequences[streamId];
       if (last != null && sequence <= last) return;
+      if (last != null && sequence > last + 1) {
+        _requestRecoveryForGap();
+        return;
+      }
       _streamSequences[streamId] = sequence;
     }
     if (event.eventType == 'recovery:snapshot') _applyRecoverySnapshot(event);
@@ -171,7 +177,8 @@ class RealtimeRecoveryCoordinator {
     if (serverConnectionId is! String || transport.context?.connectionId != serverConnectionId) return;
     final version = payload['snapshotVersion'];
     if (version is! int || version <= _latestSnapshotVersion) return;
-    if (payload['transientEventsRestored'] != false) return;
+    final transientEventsRestored = payload['transientEventsRestored'];
+    if (transientEventsRestored is! bool) return;
     _latestSnapshotVersion = version;
     _pendingCorrelationId = null;
     _pendingGeneration = null;
@@ -181,8 +188,19 @@ class RealtimeRecoveryCoordinator {
       subscribedRooms: ((payload['rooms'] as Map?)?['roomIds'] as List?)?.whereType<String>().toSet() ?? const {},
       presence: (payload['presence'] as Map?)?.cast<String, dynamic>(),
       currentCall: (payload['callState'] as Map?)?.cast<String, dynamic>(),
+      transientEventsRestored: transientEventsRestored,
+      recoveryResults: ((payload['recoveryResults'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((result) => Map<String, dynamic>.from(result))
+          .toList(growable: false),
     );
     if (reconcile != null) unawaited(reconcile!(snapshot));
+  }
+
+  void _requestRecoveryForGap() {
+    if (_disposed || _paused || _pendingCorrelationId != null || transport.state != RealtimeConnectionState.connected) return;
+    _generation += 1;
+    unawaited(_sendRecoveryRequest());
   }
 
   void _cancelRetry() {

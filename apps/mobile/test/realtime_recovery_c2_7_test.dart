@@ -111,6 +111,66 @@ void main() {
     await coordinator.dispose();
   });
 
+  test('replay success and fallback results reach the recovery boundary', () async {
+    final transport = FakeRecoveryTransport();
+    RealtimeAuthoritativeSnapshot? applied;
+    final coordinator = RealtimeRecoveryCoordinator(transport: transport, reconcile: (snapshot) async => applied = snapshot);
+    await coordinator.start();
+    transport.connected();
+    await Future<void>.delayed(Duration.zero);
+    final firstRequest = transport.commands.single;
+    final firstCorrelation = firstRequest['correlationId'] as String;
+    transport.emitEvent({
+      'version': 1,
+      'eventId': 'snapshot-success',
+      'eventType': 'recovery:snapshot',
+      'streamId': 'user:user-1',
+      'sequence': 1,
+      'payload': {
+        'snapshotVersion': 1,
+        'correlationId': firstCorrelation,
+        'clientGeneration': 1,
+        'serverConnectionId': 'server',
+        'transientEventsRestored': true,
+        'rooms': {'availability': 'available', 'roomIds': []},
+        'presence': {'availability': 'available'},
+        'callState': {'availability': 'available', 'activeCall': null},
+      },
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(applied!.transientEventsRestored, isTrue);
+
+    transport.emitEvent({'version': 1, 'eventId': 'gap-1', 'eventType': 'call:connected', 'streamId': 'call:call-1', 'sequence': 1, 'payload': <String, dynamic>{}});
+    transport.emitEvent({'version': 1, 'eventId': 'gap-3', 'eventType': 'call:connected', 'streamId': 'call:call-1', 'sequence': 3, 'payload': <String, dynamic>{}});
+    await Future<void>.delayed(Duration.zero);
+    expect(transport.commands.length, 2);
+    expect(transport.commands.last['payload']['cursors'], [{'streamId': 'user:user-1', 'sequence': 1}, {'streamId': 'call:call-1', 'sequence': 1}]);
+
+    final secondRequest = transport.commands.last;
+    transport.emitEvent({
+      'version': 1,
+      'eventId': 'snapshot-expired',
+      'eventType': 'recovery:snapshot',
+      'streamId': 'user:user-1',
+      'sequence': 2,
+      'payload': {
+        'snapshotVersion': 2,
+        'correlationId': secondRequest['correlationId'],
+        'clientGeneration': secondRequest['payload']['clientGeneration'],
+        'serverConnectionId': 'server',
+        'transientEventsRestored': false,
+        'recoveryResults': [{'kind': 'cursor_expired', 'reconciliationRequired': true}],
+        'rooms': {'availability': 'available', 'roomIds': []},
+        'presence': {'availability': 'available'},
+        'callState': {'availability': 'available', 'activeCall': null},
+      },
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(applied!.transientEventsRestored, isFalse);
+    expect(applied!.recoveryResults.single['kind'], 'cursor_expired');
+    await coordinator.dispose();
+  });
+
   test('pause cancels recovery and disposal is safe during recovery', () async {
     final transport = FakeRecoveryTransport();
     final coordinator = RealtimeRecoveryCoordinator(transport: transport, initialDelay: const Duration(seconds: 1));
