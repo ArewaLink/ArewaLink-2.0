@@ -69,7 +69,7 @@ async function testGatewayReplay(): Promise<void> {
   (gateway as unknown as { accept(socket: FakeSocket, request: unknown): void }).accept(deviceB, { headers: { authorization: `Bearer ${createToken(store, 'c27-b-session', 'c27-b-device')}` } });
 
   const incoming = await calls.initiateCall('a2222222-2222-4222-8222-222222222222', { recipientId: 'a1111111-1111-4111-8111-111111111111', type: CallType.AUDIO });
-  assert(incoming.success && incoming.call, 'Replay call fixture could not be created');
+  assert(incoming.success && incoming.call !== undefined, 'Replay call fixture could not be created');
   const firstA = JSON.parse(deviceA.sent.find((value) => JSON.parse(value).eventType === 'call:incoming')!);
   const firstB = JSON.parse(deviceB.sent.find((value) => JSON.parse(value).eventType === 'call:incoming')!);
   assert(firstA.eventId === firstB.eventId && firstA.sequence === firstB.sequence && firstA.occurredAt === firstB.occurredAt, 'Fan-out did not preserve canonical event identity');
