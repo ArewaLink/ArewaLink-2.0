@@ -13,7 +13,11 @@ import 'screens/global_search_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/calls_screen.dart';
 import 'core/services/call_service.dart';
+import 'core/models/call_models.dart';
+import 'core/services/mobile_api_client.dart';
 import 'core/presence_lifecycle_coordinator.dart';
+import 'core/realtime/realtime_connection_manager.dart';
+import 'core/realtime/realtime_recovery.dart';
 
 void main() {
   runApp(const ArewaLinkApp());
@@ -207,22 +211,51 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
   int _currentIndex = 0;
   late final PresenceLifecycleCoordinator _presenceLifecycle;
   late final MobileCallController _callController;
+  late final MobileSessionStore _sessionStore;
+  late final RealtimeConnectionManager _realtimeManager;
+  late final RealtimeRecoveryCoordinator _recoveryCoordinator;
+  String? _authenticatedUserId;
 
   @override
   void initState() {
     super.initState();
     _callController = MobileCallController();
+    _sessionStore = MobileSessionStore();
+    _realtimeManager = RealtimeConnectionManager(sessionStore: _sessionStore);
+    _recoveryCoordinator = RealtimeRecoveryCoordinator(
+      transport: RealtimeManagerTransportAdapter(_realtimeManager),
+      reconcile: _reconcileRecoverySnapshot,
+    );
     _presenceLifecycle = PresenceLifecycleCoordinator(
-      onResume: () async {},
-      onPause: () async {},
+      onResume: _recoveryCoordinator.resume,
+      onPause: _recoveryCoordinator.pause,
     )..attach();
+    unawaited(_startRealtime());
   }
 
   @override
   void dispose() {
     _callController.dispose();
+    unawaited(_recoveryCoordinator.dispose());
     _presenceLifecycle.detach();
     super.dispose();
+  }
+
+  Future<void> _reconcileRecoverySnapshot(RealtimeAuthoritativeSnapshot snapshot) async {
+    final activeCall = snapshot.currentCall?['activeCall'];
+    _callController.reconcileWithServerState(activeCall is Map && _authenticatedUserId != null
+        ? decodeRecoveredCall(activeCall, _authenticatedUserId!)
+        : null);
+  }
+
+  Future<void> _loadAuthenticatedUserId() async {
+    final session = await _sessionStore.loadSession();
+    _authenticatedUserId = session?.userId;
+  }
+
+  Future<void> _startRealtime() async {
+    await _loadAuthenticatedUserId();
+    if (mounted) await _recoveryCoordinator.start();
   }
 
   final List<String> _titles = [
@@ -328,3 +361,46 @@ class _MobileShellScreenState extends State<MobileShellScreen> {
     );
   }
 }
+
+MobileCallSession? decodeRecoveredCall(Map<dynamic, dynamic> value, String authenticatedUserId) {
+  final id = value['id'];
+  final conversationId = value['conversationId'];
+  final callerId = value['callerId'];
+  final recipientId = value['recipientId'];
+  final status = _decodeCallStatus(value['status']);
+  final type = _decodeCallType(value['type']);
+  final createdAt = DateTime.tryParse(value['createdAt']?.toString() ?? '');
+  if ([id, conversationId, callerId, recipientId, status, type, createdAt].any((item) => item == null)) return null;
+
+  final direction = callerId == authenticatedUserId
+      ? MobileCallDirection.outgoing
+      : recipientId == authenticatedUserId
+          ? MobileCallDirection.incoming
+          : null;
+  if (direction == null) return null;
+
+  return MobileCallSession(
+    id: id.toString(),
+    conversationId: conversationId.toString(),
+    callerId: callerId.toString(),
+    recipientId: recipientId.toString(),
+    callerName: (value['caller'] as Map?)?['displayName']?.toString(),
+    callerHandle: (value['caller'] as Map?)?['handle']?.toString(),
+    recipientName: (value['recipient'] as Map?)?['displayName']?.toString(),
+    recipientHandle: (value['recipient'] as Map?)?['handle']?.toString(),
+    type: type!,
+    status: status!,
+    direction: direction,
+    createdAt: createdAt!,
+    answeredAt: DateTime.tryParse(value['answeredAt']?.toString() ?? ''),
+    durationSeconds: (value['durationSeconds'] as num?)?.toInt() ?? 0,
+  );
+}
+
+MobileCallStatus? _decodeCallStatus(Object? value) => MobileCallStatus.values.where((item) => item.name == value?.toString()).firstOrNull;
+
+MobileCallType? _decodeCallType(Object? value) => switch (value?.toString()) {
+      'video' => MobileCallType.video,
+      'audio' => MobileCallType.audio,
+      _ => null,
+    };

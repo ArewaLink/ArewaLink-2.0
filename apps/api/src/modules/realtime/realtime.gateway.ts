@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { CallsService } from '../calls/calls.service.ts';
 import { AuthGuard, AuthenticatedUserContext } from '../auth/auth.guard.ts';
 import { RealtimeService } from './realtime.service.ts';
+import { RecoverySnapshotProvider } from './recovery-snapshot.provider.ts';
 import {
   REALTIME_PROTOCOL_VERSION,
   RealtimeAcknowledgement,
@@ -68,6 +69,7 @@ export class RealtimeGateway {
   constructor(
     private readonly realtime = RealtimeService.getInstance(),
     private readonly calls = CallsService.getInstance(),
+    private readonly recoverySnapshots = new RecoverySnapshotProvider(realtime, calls),
   ) {}
 
   attach(httpServer: Server): void {
@@ -227,19 +229,12 @@ export class RealtimeGateway {
         return;
       }
       case 'recovery:resume':
-        this.sendEvent(connection, 'recovery:snapshot', {
-          snapshotVersion: Date.now(),
-          correlationId: command.correlationId,
-          clientGeneration: command.payload.clientGeneration,
-          serverConnectionId: connection.connectionId,
-          sessionId: connection.user.sessionId,
-          deviceId: connection.user.deviceId,
-          connectionState: 'connected',
-          rooms: { availability: 'unavailable', reason: 'not_authoritative', roomIds: [] },
-          presence: { availability: 'unavailable', reason: 'not_authoritative' },
-          callState: { availability: 'unavailable', reason: 'not_authoritative' },
-          transientEventsRestored: false,
-        }, command.correlationId);
+        this.sendEvent(connection, 'recovery:snapshot', this.recoverySnapshots.getSnapshot(
+          connection.user,
+          connection.connectionId,
+          command.payload.clientGeneration,
+          command.correlationId,
+        ) as unknown as Record<string, unknown>, command.correlationId);
         return;
       case 'connection:reauthenticate':
         this.sendError(connection, 'AUTHENTICATION_FAILED', 'Reauthentication is not implemented in C2.4.', false, command.correlationId);

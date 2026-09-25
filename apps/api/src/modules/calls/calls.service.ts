@@ -535,6 +535,10 @@ export class CallsService {
     return this.store.getCallSession(callId, userId);
   }
 
+  public getActiveCallForUser(userId: string): CallSession | undefined {
+    return this.store.getActiveCallForUser(userId);
+  }
+
   /**
    * Retrieves user's call history
    */

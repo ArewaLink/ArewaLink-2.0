@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:arewalink_mobile/core/models/call_models.dart';
 import 'package:arewalink_mobile/core/realtime/realtime_recovery.dart';
 import 'package:arewalink_mobile/core/realtime/realtime_transport.dart';
+import 'package:arewalink_mobile/main.dart' show decodeRecoveredCall;
 
 class FakeRecoveryTransport implements RealtimeRecoveryTransport {
   final statesController = StreamController<RealtimeConnectionState>.broadcast();
@@ -24,6 +26,22 @@ class FakeRecoveryTransport implements RealtimeRecoveryTransport {
 }
 
 void main() {
+  test('recovered call direction follows authoritative participant identity', () {
+    final baseCall = <String, dynamic>{
+      'id': 'call-1',
+      'conversationId': 'conversation-1',
+      'callerId': 'caller-1',
+      'recipientId': 'user-1',
+      'type': 'audio',
+      'status': 'ringing',
+      'createdAt': '2026-09-25T00:00:00.000Z',
+    };
+
+    expect(decodeRecoveredCall(baseCall, 'user-1')?.direction, MobileCallDirection.incoming);
+    expect(decodeRecoveredCall({...baseCall, 'callerId': 'user-1', 'recipientId': 'recipient-1'}, 'user-1')?.direction, MobileCallDirection.outgoing);
+    expect(decodeRecoveredCall(baseCall, 'unrelated-user'), isNull);
+  });
+
   test('bounded reconnect, generation, recovery command, and duplicate protection', () async {
     final transport = FakeRecoveryTransport();
     final coordinator = RealtimeRecoveryCoordinator(transport: transport, initialDelay: const Duration(milliseconds: 1), maxAttempts: 2);
@@ -43,7 +61,7 @@ void main() {
     expect(transport.disposed, isTrue);
   });
 
-  test('authoritative snapshot correlates and applies unavailable state atomically', () async {
+  test('authoritative snapshot correlates, reconciles, and rejects stale state', () async {
     final transport = FakeRecoveryTransport();
     RealtimeAuthoritativeSnapshot? applied;
     final coordinator = RealtimeRecoveryCoordinator(
@@ -69,16 +87,17 @@ void main() {
         'sessionId': 'session',
         'deviceId': 'device',
         'connectionState': 'connected',
-        'rooms': {'availability': 'unavailable', 'reason': 'not_authoritative', 'roomIds': []},
-        'presence': {'availability': 'unavailable', 'reason': 'not_authoritative'},
-        'callState': {'availability': 'unavailable', 'reason': 'not_authoritative'},
+        'rooms': {'availability': 'available', 'roomIds': ['user:user-1', 'conversation:conversation-1']},
+        'presence': {'availability': 'available', 'state': {'userId': 'user-1', 'status': 'online'}},
+        'callState': {'availability': 'available', 'activeCall': null, 'activeVoiceRooms': []},
         'transientEventsRestored': false,
       },
     });
     await Future<void>.delayed(Duration.zero);
     expect(applied, isNotNull);
-    expect(applied!.subscribedRooms, isEmpty);
-    expect(applied!.currentCall?['availability'], 'unavailable');
+    expect(applied!.subscribedRooms, {'user:user-1', 'conversation:conversation-1'});
+    expect(applied!.presence?['availability'], 'available');
+    expect(applied!.currentCall?['availability'], 'available');
 
     transport.emitEvent({
       'version': 1,
@@ -88,7 +107,7 @@ void main() {
       'sequence': 3,
       'payload': {'snapshotVersion': 1, 'correlationId': correlationId, 'clientGeneration': 1, 'serverConnectionId': 'server', 'transientEventsRestored': false},
     });
-    expect(applied!.subscribedRooms, isEmpty);
+    expect(applied!.subscribedRooms, {'user:user-1', 'conversation:conversation-1'});
     await coordinator.dispose();
   });
 

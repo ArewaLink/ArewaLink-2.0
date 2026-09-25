@@ -982,6 +982,10 @@ export class RealtimeService {
     return this.userToSockets.get(userId)?.size || 0;
   }
 
+  public getSubscribedRooms(socketId: string): string[] {
+    return [...(this.clients.get(socketId)?.subscribedRooms || [])].sort();
+  }
+
   private joinRoomInternal(roomId: string, socketId: string) {
     if (!this.roomSubscriptions.has(roomId)) {
       this.roomSubscriptions.set(roomId, new Set());
