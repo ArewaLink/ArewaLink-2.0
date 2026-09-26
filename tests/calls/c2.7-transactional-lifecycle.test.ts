@@ -7,7 +7,7 @@ import { PostgresVoiceRoomRepository } from '../../apps/api/src/modules/calls/vo
 import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service.ts';
 import { PostgresRealtimeEventJournalRepository } from '../../apps/api/src/modules/realtime/postgres-realtime-event-journal.repository.ts';
 import { RealtimeService } from '../../apps/api/src/modules/realtime/realtime.service.ts';
-import { CallStatus, CallType } from '../../packages/shared-types/src/index.ts';
+import { CallEndReason, CallStatus, CallType, NotificationType } from '../../packages/shared-types/src/index.ts';
 
 function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -67,6 +67,7 @@ export async function testC27TransactionalLifecycle(): Promise<{ name: string; p
   const callIds: string[] = [];
   const insertedAccountIds: string[] = [];
   const insertedProfileUserIds: string[] = [];
+  let insertedBlockId: string | undefined;
   let calls: CallsService | undefined;
   let callsRepository: PostgresCallRepository | undefined;
   let roomsRepository: PostgresVoiceRoomRepository | undefined;
@@ -180,10 +181,88 @@ export async function testC27TransactionalLifecycle(): Promise<{ name: string; p
     assert(accepted.success && accepted.call?.status === CallStatus.CONNECTING, 'ACCEPTED/CONNECTING transaction failed.');
     const connected = await calls.markConnected(ownerId, call.id);
     assert(connected.success && connected.call?.status === CallStatus.CONNECTED, 'CONNECTED transition failed.');
+    const ownerHistory = await calls.getCallHistory(ownerId);
+    assert(ownerHistory.success && ownerHistory.calls.some((item) => item.id === call.id && item.peer.id === recipientId), 'PostgreSQL call history did not return the persisted call and peer.');
+    let relayedSignal = false;
+    const captureSignal = (payload: { callId?: string; signalType?: string }) => {
+      relayedSignal = payload.callId === call.id && payload.signalType === 'offer';
+    };
+    realtime.on(`user:${recipientId}:call:signal`, captureSignal);
+    const signal = await calls.relaySignal(ownerId, {
+      callId: call.id,
+      targetUserId: recipientId,
+      signalType: 'offer',
+      payload: { sdp: 'c2.7-test-offer' },
+    });
+    realtime.off(`user:${recipientId}:call:signal`, captureSignal);
+    assert(signal.success && relayedSignal, 'PostgreSQL-authorized WebRTC signal was not relayed to the call peer.');
+    const invalidSignal = await calls.relaySignal(ownerId, {
+      callId: call.id,
+      targetUserId: thirdUserId,
+      signalType: 'offer',
+      payload: {},
+    });
+    assert(!invalidSignal.success && invalidSignal.statusCode === 403, 'PostgreSQL call allowed signaling to a non-participant.');
+    const mediaUpdate = await calls.updateMediaState(ownerId, { callId: call.id, isMuted: true, isVideoOff: true });
+    assert(mediaUpdate.success, `PostgreSQL call media update failed: ${mediaUpdate.error}`);
+    const participants = await callsRepository.getParticipants(pool, call.id);
+    assert(participants.some((participant) => participant.userId === ownerId && participant.isMuted && participant.isVideoOff), 'PostgreSQL call media state was not persisted.');
     const ended = await calls.endCall(recipientId, call.id);
     assert(ended.success && ended.call?.status === CallStatus.ENDED, 'ENDED transition failed.');
     const duplicateEnd = await calls.endCall(recipientId, call.id);
     assert(!duplicateEnd.success, 'A duplicate terminal call transition was accepted.');
+
+    const unauthorizedConversationCall = await calls.initiateCall(ownerId, { recipientId: outsiderId, conversationId, type: CallType.AUDIO });
+    assert(!unauthorizedConversationCall.success && unauthorizedConversationCall.statusCode === 403, 'PostgreSQL call initiation accepted a non-member of the supplied conversation.');
+
+    const cancelledCallResult = await calls.initiateCall(ownerId, { recipientId: thirdUserId, conversationId, type: CallType.VIDEO });
+    assert(cancelledCallResult.success && !!cancelledCallResult.call, `Cancellation call initiation failed: ${cancelledCallResult.error}`);
+    const cancelledCall = cancelledCallResult.call;
+    callIds.push(cancelledCall.id);
+    streams.push(`call:${cancelledCall.id}`);
+    const cancelled = await calls.endCall(ownerId, cancelledCall.id, CallEndReason.CANCELLED);
+    assert(cancelled.success && cancelled.call?.status === CallStatus.CANCELLED, 'PostgreSQL call cancellation did not persist CANCELLED.');
+    const missedNotifications = NotificationsService.getInstance().getNotifications(thirdUserId).notifications;
+    const missedNotificationCount = missedNotifications.filter((notification) => notification.type === NotificationType.CALL_MISSED && notification.metadata?.callId === cancelledCall.id).length;
+    assert(missedNotificationCount === 1, 'Call cancellation did not create exactly one missed-call notification.');
+    assert(!(await calls.endCall(ownerId, cancelledCall.id, CallEndReason.CANCELLED)).success, 'PostgreSQL duplicate cancellation was accepted.');
+    assert(NotificationsService.getInstance().getNotifications(thirdUserId).notifications.filter((notification) => notification.type === NotificationType.CALL_MISSED && notification.metadata?.callId === cancelledCall.id).length === missedNotificationCount, 'Duplicate cancellation created another missed-call notification.');
+
+    const blockedPair = await pool.query<{ id: string }>(
+      'INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT (blocker_id, blocked_id) DO NOTHING RETURNING id',
+      [ownerId, thirdUserId],
+    );
+    insertedBlockId = blockedPair.rows[0]?.id;
+    const blockedCall = await calls.initiateCall(thirdUserId, { recipientId: ownerId, type: CallType.AUDIO });
+    assert(!blockedCall.success && blockedCall.statusCode === 403, 'PostgreSQL call repository allowed a bidirectionally blocked call.');
+    if (insertedBlockId) {
+      await pool.query('DELETE FROM user_blocks WHERE id = $1::uuid', [insertedBlockId]);
+      insertedBlockId = undefined;
+    }
+
+    const timeoutCallResult = await calls.initiateCall(ownerId, { recipientId: thirdUserId, conversationId, type: CallType.AUDIO });
+    assert(timeoutCallResult.success && !!timeoutCallResult.call, `Timeout call initiation failed: ${timeoutCallResult.error}`);
+    const timeoutCall = timeoutCallResult.call;
+    callIds.push(timeoutCall.id);
+    const timeoutStream = `call:${timeoutCall.id}`;
+    streams.push(timeoutStream);
+    let liveTimeoutEventId: string | undefined;
+    const captureTimeoutEvent = (payload: unknown) => {
+      liveTimeoutEventId = realtime!.getReplayMetadata(payload)?.eventId;
+    };
+    realtime.on(`user:${ownerId}:call:timeout`, captureTimeoutEvent);
+    await calls.handleTimeout(timeoutCall.id);
+    realtime.off(`user:${ownerId}:call:timeout`, captureTimeoutEvent);
+    const timedOutCall = await callsRepository.getForUser(timeoutCall.id, ownerId);
+    assert(timedOutCall?.status === CallStatus.TIMEOUT, 'Timeout did not persist the TIMEOUT terminal state.');
+    const timeoutJournal = await pool.query<{ event_id: string; event_type: string }>(
+      'SELECT event_id, event_type FROM realtime_event_journal WHERE stream_id = $1',
+      [timeoutStream],
+    );
+    const timeoutEvents = timeoutJournal.rows.filter((event) => event.event_type === 'call:timeout');
+    assert(timeoutEvents.length === 1, `Expected exactly one durable call:timeout event, found ${timeoutEvents.length}.`);
+    assert(!timeoutJournal.rows.some((event) => event.event_type === 'call:ended'), 'Timeout transition created a durable call:ended event.');
+    assert(!!liveTimeoutEventId && timeoutEvents[0].event_id === liveTimeoutEventId, 'Live timeout and durable journal event identities differ.');
 
     const racedCallResult = await calls.initiateCall(ownerId, { recipientId, conversationId, type: CallType.VIDEO });
     assert(racedCallResult.success && !!racedCallResult.call, `Second call initiation failed: ${racedCallResult.error}`);
@@ -343,6 +422,7 @@ export async function testC27TransactionalLifecycle(): Promise<{ name: string; p
       await pool.query('DELETE FROM realtime_event_stream_counters WHERE stream_id = ANY($1::text[])', [streams]).catch(() => undefined);
     }
     if (pool && conversationId) await pool.query('DELETE FROM conversations WHERE id = $1::uuid', [conversationId]).catch(() => undefined);
+    if (pool && insertedBlockId) await pool.query('DELETE FROM user_blocks WHERE id = $1::uuid', [insertedBlockId]).catch(() => undefined);
     if (pool && insertedProfileUserIds.length > 0) await pool.query('DELETE FROM profiles WHERE user_id = ANY($1::uuid[])', [insertedProfileUserIds]).catch(() => undefined);
     if (pool && insertedAccountIds.length > 0) await pool.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [insertedAccountIds]).catch(() => undefined);
   }
