@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getDatabasePool } from '../database/database.provider.ts';
 import { AnalyticsAggregate, AnalyticsEvent, AnalyticsEventIngestion, AnalyticsEventQuery, AnalyticsSummary } from '../../../../../packages/shared-types/src/analytics.ts';
 
@@ -11,8 +11,19 @@ export interface AnalyticsRepository {
 
 export class InMemoryAnalyticsRepository implements AnalyticsRepository {
   private readonly events: AnalyticsEvent[] = [];
+  private readonly idempotentEvents = new Map<string, AnalyticsEvent>();
 
   async ingest(event: AnalyticsEventIngestion): Promise<AnalyticsEvent> {
+    const idempotencyScope = getIdempotencyScope(event);
+    const idempotencyEntryKey = event.idempotencyKey !== undefined && idempotencyScope
+      ? JSON.stringify([idempotencyScope, event.idempotencyKey])
+      : undefined;
+    const existing = idempotencyEntryKey ? this.idempotentEvents.get(idempotencyEntryKey) : undefined;
+    if (existing) {
+      if (!matchesIdempotentEvent(existing, event)) throw new Error('ANALYTICS_IDEMPOTENCY_CONFLICT');
+      return existing;
+    }
+
     const stored: AnalyticsEvent = {
       id: randomUUID(),
       eventName: event.eventName,
@@ -35,6 +46,7 @@ export class InMemoryAnalyticsRepository implements AnalyticsRepository {
       idempotencyKey: event.idempotencyKey,
     };
     this.events.push(stored);
+    if (idempotencyEntryKey) this.idempotentEvents.set(idempotencyEntryKey, stored);
     return stored;
   }
 
@@ -81,9 +93,54 @@ function parse(row: any): AnalyticsEvent {
     sessionId: row.session_id ?? undefined, deviceId: row.device_id ?? undefined,
     platform: row.platform ?? undefined, appVersion: row.app_version ?? undefined,
     correlationId: row.correlation_id ?? undefined, entityType: row.entity_type ?? undefined,
-    entityId: row.entity_id ?? undefined, properties: row.properties ?? {}, occurredAt: row.occurred_at,
-    ingestedAt: row.ingested_at, source: row.source, status: row.status, idempotencyKey: row.idempotency_key ?? undefined,
+    entityId: row.entity_id ?? undefined, properties: row.properties ?? {}, occurredAt: new Date(row.occurred_at).toISOString(),
+    ingestedAt: new Date(row.ingested_at).toISOString(), source: row.source, status: row.status, idempotencyKey: row.idempotency_key ?? undefined,
   };
+}
+
+type IdempotencyScope = string;
+
+function getIdempotencyScope(event: AnalyticsEventIngestion): IdempotencyScope | undefined {
+  const hashIdentity = (kind: 'user' | 'anonymous' | 'session', identity: string): string =>
+    `${kind}:${createHash('sha256').update(identity).digest('hex')}`;
+  if (event.actorUserId) return hashIdentity('user', event.actorUserId.toLowerCase());
+  if (event.anonymousId) return hashIdentity('anonymous', event.anonymousId);
+  if (event.sessionId) return hashIdentity('session', event.sessionId);
+  return undefined;
+}
+
+function stableJson(value: unknown): string {
+  const normalize = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(normalize);
+    if (entry && typeof entry === 'object') {
+      return Object.fromEntries(Object.keys(entry as Record<string, unknown>).sort().map((key) => [key, normalize((entry as Record<string, unknown>)[key])]));
+    }
+    return entry;
+  };
+  return JSON.stringify(normalize(value));
+}
+
+function matchesIdempotentEvent(existing: AnalyticsEvent, incoming: AnalyticsEventIngestion): boolean {
+  const comparable = (event: AnalyticsEventIngestion | AnalyticsEvent) => ({
+    eventName: event.eventName,
+    category: event.category,
+    eventVersion: event.eventVersion ?? 1,
+    actorUserId: event.actorUserId?.toLowerCase() ?? null,
+    anonymousId: event.anonymousId ?? null,
+    sessionId: event.sessionId ?? null,
+    deviceId: event.deviceId ?? null,
+    platform: event.platform ?? null,
+    appVersion: event.appVersion ?? null,
+    correlationId: event.correlationId ?? null,
+    entityType: event.entityType ?? null,
+    entityId: event.entityId?.toLowerCase() ?? null,
+    properties: event.properties ?? {},
+    source: event.source ?? 'application',
+  });
+
+  if (stableJson(comparable(existing)) !== stableJson(comparable(incoming))) return false;
+  if (incoming.occurredAt === undefined) return true;
+  return new Date(existing.occurredAt).getTime() === new Date(incoming.occurredAt).getTime();
 }
 
 function conditions(query: AnalyticsEventQuery): { text: string; values: unknown[] } {
@@ -105,13 +162,26 @@ export class PostgresAnalyticsRepository implements AnalyticsRepository {
   constructor(private pool: Pool = getDatabasePool()) {}
 
   async ingest(event: AnalyticsEventIngestion): Promise<AnalyticsEvent> {
-    const result = await this.pool.query(
-      `INSERT INTO analytics_events (event_name, category, event_version, actor_user_id, anonymous_id, session_id, device_id, platform, app_version, correlation_id, entity_type, entity_id, properties, occurred_at, source, idempotency_key)
-       VALUES ($1::text,$2::analytics_event_category,$3::integer,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::text,$10::text,$11::text,$12::uuid,$13::jsonb,$14::timestamptz,$15::text,$16::text)
-       ON CONFLICT (idempotency_key) DO UPDATE SET id = analytics_events.id RETURNING *`,
-      [event.eventName, event.category, event.eventVersion ?? 1, event.actorUserId ?? null, event.anonymousId ?? null, event.sessionId ?? null, event.deviceId ?? null, event.platform ?? null, event.appVersion ?? null, event.correlationId ?? null, event.entityType ?? null, event.entityId ?? null, JSON.stringify(event.properties ?? {}), event.occurredAt ? new Date(event.occurredAt) : new Date(), event.source ?? 'application', event.idempotencyKey ?? null],
+    const scope = getIdempotencyScope(event);
+    const inserted = await this.pool.query(
+      `INSERT INTO analytics_events (event_name, category, event_version, actor_user_id, anonymous_id, session_id, device_id, platform, app_version, correlation_id, entity_type, entity_id, properties, occurred_at, source, idempotency_scope, idempotency_key)
+       VALUES ($1::text,$2::analytics_event_category,$3::integer,$4::uuid,$5::text,$6::text,$7::text,$8::text,$9::text,$10::text,$11::text,$12::uuid,$13::jsonb,$14::timestamptz,$15::text,$16::text,$17::text)
+       ON CONFLICT DO NOTHING RETURNING *`,
+      [event.eventName, event.category, event.eventVersion ?? 1, event.actorUserId ?? null, event.anonymousId ?? null, event.sessionId ?? null, event.deviceId ?? null, event.platform ?? null, event.appVersion ?? null, event.correlationId ?? null, event.entityType ?? null, event.entityId ?? null, JSON.stringify(event.properties ?? {}), event.occurredAt ? new Date(event.occurredAt) : new Date(), event.source ?? 'application', event.idempotencyKey === undefined ? null : scope, event.idempotencyKey ?? null],
     );
-    return parse(result.rows[0]);
+    if (inserted.rows[0]) return parse(inserted.rows[0]);
+
+    if (!scope || event.idempotencyKey === undefined) throw new Error('ANALYTICS_IDEMPOTENCY_CONFLICT');
+    const existingResult = await this.pool.query(
+      'SELECT * FROM analytics_events WHERE idempotency_scope = $1::text AND idempotency_key = $2::text LIMIT 1',
+      [scope, event.idempotencyKey],
+    );
+    const existingRow = existingResult.rows[0];
+    if (!existingRow) throw new Error('ANALYTICS_IDEMPOTENCY_CONFLICT');
+
+    const existing = parse(existingRow);
+    if (!matchesIdempotentEvent(existing, event)) throw new Error('ANALYTICS_IDEMPOTENCY_CONFLICT');
+    return existing;
   }
 
   async queryEvents(query: AnalyticsEventQuery): Promise<AnalyticsEvent[]> {

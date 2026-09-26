@@ -12,6 +12,7 @@ import { CommunicationsController } from '../modules/communications/communicatio
 import { PaymentController } from '../modules/payments/payment.controller.ts';
 import { FraudController } from '../modules/fraud/fraud.controller.ts';
 import { LocalizationController } from '../modules/localization/localization.controller.ts';
+import { AnalyticsController } from '../modules/analytics/analytics.controller.ts';
 import { checkDatabaseConnection } from '../modules/database/database.provider.ts';
 import { RedisHealthService } from './redis-health.service.ts';
 
@@ -30,6 +31,7 @@ export class ApiController {
   private readonly payments = new PaymentController();
   private readonly fraud = new FraudController();
   private readonly localization = new LocalizationController();
+  private readonly analytics = new AnalyticsController();
   private readonly redis = new RedisHealthService();
 
   @Get('health')
@@ -105,6 +107,27 @@ export class ApiController {
   @Get('fraud/events') fraudEvents(@Headers('authorization') auth: string | undefined, @Query('transactionId') transactionId?: string) { return this.fraud.events(auth, transactionId); }
   @Patch('fraud/evaluations/:id/review') reviewFraud(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: any) { return this.fraud.review(auth, id, body); }
 
+  @Post('analytics/events')
+  ingestAnalyticsEvent(
+    @Headers('authorization') auth: string | undefined,
+    @Body() body: any,
+  ) {
+    return this.analytics.ingest(auth || '', body);
+  }
+  @Get('analytics/events')
+  queryAnalyticsEvents(
+    @Headers('authorization') auth: string | undefined,
+    @Query() query: any,
+  ) {
+    return this.analytics.queryEvents(auth || '', query);
+  }
+  @Get('analytics/summary')
+  summarizeAnalytics(
+    @Headers('authorization') auth: string | undefined,
+    @Query() query: any,
+  ) {
+    return this.analytics.summarize(auth || '', query);
+  }
   @Get('localization/languages') localizationLanguages() { return this.localization.listLanguages(); }
   @Get('preferences/language') getLanguagePreference(@Headers('authorization') auth: string | undefined) { return this.localization.getLanguage(auth); }
   @Patch('preferences/language') updateLanguagePreference(@Headers('authorization') auth: string | undefined, @Body() body: { language?: string }) { return this.localization.updateLanguage(auth, body.language); }
