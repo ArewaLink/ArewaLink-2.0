@@ -114,25 +114,34 @@ export class PostgresRealtimeEventJournalRepository {
     }
   }
 
-  public async replayAfterCursor(streamId: string, cursorSequence: bigint | number | string): Promise<DurableJournalReplayResult> {
+  public async replayAfterCursor(
+    streamId: string,
+    cursorSequence: bigint | number | string,
+    replayThroughSequence?: bigint | number | string,
+  ): Promise<DurableJournalReplayResult> {
     const safeStreamId = String(streamId);
     const cursor = normalizeBigInt(cursorSequence);
-    const highWater = await this.getStreamHighWaterMark(safeStreamId);
+    const highWater = replayThroughSequence === undefined
+      ? await this.getStreamHighWaterMark(safeStreamId)
+      : normalizeBigInt(replayThroughSequence);
     const earliest = await this.getEarliestRetainedSequence(safeStreamId);
 
+    if (cursor > highWater) {
+      return { kind: 'sequence_gap', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
+    }
     if (earliest !== null && cursor < earliest - 1n) {
       return { kind: 'cursor_expired', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
     }
-    if (cursor > highWater) {
-      return { kind: 'sequence_gap', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
+    if (earliest === null && cursor < highWater) {
+      return { kind: 'cursor_expired', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
     }
     if (cursor === highWater) {
       return { kind: 'replayed', cursor: { streamId: safeStreamId, sequence: cursor }, events: [] };
     }
 
     const result = await this.pool.query<JournalRow>(
-      'SELECT id, event_id, stream_id, stream_sequence, event_type, occurred_at, actor_user_id, target_account_id, scope_type, scope_id, payload, retention_expires_at, created_at FROM realtime_event_journal WHERE stream_id = $1 AND stream_sequence > $2 AND (retention_expires_at IS NULL OR retention_expires_at > CURRENT_TIMESTAMP) ORDER BY stream_sequence ASC',
-      [safeStreamId, cursor.toString()],
+      'SELECT id, event_id, stream_id, stream_sequence, event_type, occurred_at, actor_user_id, target_account_id, scope_type, scope_id, payload, retention_expires_at, created_at FROM realtime_event_journal WHERE stream_id = $1 AND stream_sequence > $2 AND stream_sequence <= $3 AND (retention_expires_at IS NULL OR retention_expires_at > CURRENT_TIMESTAMP) ORDER BY stream_sequence ASC',
+      [safeStreamId, cursor.toString(), highWater.toString()],
     );
 
     const events = result.rows.map(mapRow);
@@ -142,6 +151,9 @@ export class PostgresRealtimeEventJournalRepository {
         return { kind: 'sequence_gap', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
       }
       expectedSequence += 1n;
+    }
+    if (expectedSequence - 1n < highWater) {
+      return { kind: 'sequence_gap', cursor: { streamId: safeStreamId, sequence: cursor }, reconciliationRequired: true };
     }
 
     return { kind: 'replayed', cursor: { streamId: safeStreamId, sequence: cursor }, events };

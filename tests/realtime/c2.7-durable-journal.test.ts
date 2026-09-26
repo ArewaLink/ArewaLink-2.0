@@ -181,6 +181,17 @@ async function run() {
   const deletedReplay = await repo.replayAfterCursor(retentionStream, 0n);
   assert(deletedReplay.kind === 'sequence_gap', 'Replay semantics after deleteExpiredEvents() must still surface a missing retained sequence.');
 
+  const fullyExpiredStream = `conversation:fully-expired-${randomUUID()}`;
+  await repo.appendEvent({ eventId: randomUUID(), streamId: fullyExpiredStream, eventType: 'conversation.message.created', actorUserId: testUser, scopeType: 'conversation', scopeId: 'fully-expired', payload: { n: 1 } });
+  await repo.appendEvent({ eventId: randomUUID(), streamId: fullyExpiredStream, eventType: 'conversation.message.created', actorUserId: testUser, scopeType: 'conversation', scopeId: 'fully-expired', payload: { n: 2 } });
+  await getDatabasePool().query(
+    'UPDATE realtime_event_journal SET retention_expires_at = $1::timestamptz WHERE stream_id = $2',
+    [new Date(Date.now() - 60_000).toISOString(), fullyExpiredStream],
+  );
+  await repo.deleteExpiredEvents(new Date());
+  const fullyExpiredReplay = await repo.replayAfterCursor(fullyExpiredStream, 0n);
+  assert(fullyExpiredReplay.kind === 'cursor_expired', 'Replay with no retained continuation below high-water must require reconciliation.');
+
   const rollbackStream = `conversation:rollback-${randomUUID()}`;
   await withRollback(async (client) => {
     const inserted = await repo.appendEvent({

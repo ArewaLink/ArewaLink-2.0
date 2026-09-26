@@ -1,6 +1,7 @@
 import { CallsService } from './calls.service.ts';
 import { CallsController } from './calls.controller.ts';
 import { PostgresVoiceRoomRepository } from './voice-room.repository.ts';
+import { PostgresCallRepository } from './postgres-call.repository.ts';
 
 /**
  * Calls Module for ArewaLink 2.0 (Step 12: Voice & Video Calling Foundation)
@@ -10,11 +11,12 @@ export class CallsModule {
 
   private static serviceInstance: CallsService;
   private static controllerInstance: CallsController;
+  private static callRepositoryInstance: PostgresCallRepository;
   private static voiceRoomRepositoryInstance: PostgresVoiceRoomRepository;
 
   public static getService(): CallsService {
     if (!this.serviceInstance) {
-      this.serviceInstance = new CallsService();
+      this.serviceInstance = new CallsService(undefined, undefined, undefined, this.getCallRepository(), this.getVoiceRoomRepository());
     }
     return this.serviceInstance;
   }
@@ -29,5 +31,10 @@ export class CallsModule {
   public static getVoiceRoomRepository(): PostgresVoiceRoomRepository {
     if (!this.voiceRoomRepositoryInstance) this.voiceRoomRepositoryInstance = new PostgresVoiceRoomRepository();
     return this.voiceRoomRepositoryInstance;
+  }
+
+  public static getCallRepository(): PostgresCallRepository {
+    if (!this.callRepositoryInstance) this.callRepositoryInstance = new PostgresCallRepository();
+    return this.callRepositoryInstance;
   }
 }

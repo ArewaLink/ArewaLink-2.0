@@ -1,6 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { PoolClient } from 'pg';
 import { AuthStore } from '../auth/auth.store.ts';
 import { RealtimeService } from '../realtime/realtime.service.ts';
 import { NotificationsService } from '../notifications/notifications.service.ts';
+import { getDatabasePool } from '../database/database.provider.ts';
+import { PostgresCallRepository, CallRepositoryError } from './postgres-call.repository.ts';
+import { PostgresVoiceRoomRepository, VoiceRoomRepositoryError } from './voice-room.repository.ts';
+import { PostgresRealtimeEventJournalRepository, DurableJournalScopeType } from '../realtime/postgres-realtime-event-journal.repository.ts';
+import { CanonicalRealtimeEvent } from '../realtime/realtime-event-history.ts';
 import {
   CallSession,
   CallType,
@@ -32,16 +39,25 @@ export class CallsService {
   private store: AuthStore;
   private realtime: RealtimeService;
   private notifications: NotificationsService;
+  private callRepository: PostgresCallRepository;
+  private voiceRoomRepository: PostgresVoiceRoomRepository;
+  private journal: PostgresRealtimeEventJournalRepository;
   private timeouts: Map<string, NodeJS.Timeout> = new Map();
 
   constructor(
     store?: AuthStore,
     realtime?: RealtimeService,
-    notifications?: NotificationsService
+    notifications?: NotificationsService,
+    callRepository?: PostgresCallRepository,
+    voiceRoomRepository?: PostgresVoiceRoomRepository,
+    journal?: PostgresRealtimeEventJournalRepository,
   ) {
     this.store = store || AuthStore.getInstance();
     this.realtime = realtime || RealtimeService.getInstance();
     this.notifications = notifications || NotificationsService.getInstance();
+    this.callRepository = callRepository || new PostgresCallRepository();
+    this.voiceRoomRepository = voiceRoomRepository || new PostgresVoiceRoomRepository();
+    this.journal = journal || new PostgresRealtimeEventJournalRepository();
   }
 
   public static getInstance(): CallsService {
@@ -58,30 +74,26 @@ export class CallsService {
     callerId: string,
     dto: InitiateCallDTO
   ): Promise<{ success: boolean; call?: CallSession; error?: string; statusCode?: number }> {
-    const result = this.store.createCallSession(
-      callerId,
-      dto.recipientId,
-      dto.type,
-      dto.conversationId
-    );
-
-    if (!result.success || !result.call) {
-      return result;
+    let call: CallSession;
+    let event: CanonicalRealtimeEvent;
+    try {
+      ({ call, event } = await this.withTransaction(async (client) => {
+        const createdCall = await this.callRepository.createCall(client, callerId, dto.recipientId, dto.type, dto.conversationId);
+        const canonical = await this.appendCanonicalEvent(client, 'call:incoming', `call:${createdCall.id}`, 'call', createdCall.id, callerId, createdCall.recipientId, {
+          callId: createdCall.id,
+          conversationId: createdCall.conversationId,
+          caller: createdCall.caller,
+          type: createdCall.type,
+          createdAt: createdCall.createdAt,
+        });
+        return { call: createdCall, event: canonical };
+      }));
+    } catch (error) {
+      return this.failureResult(error);
     }
 
-    const call = result.call;
-
-    // Set 45-second call answer timeout
     this.scheduleTimeout(call.id);
-
-    // Emit real-time incoming call to all recipient connected sockets/devices
-    this.realtime.emitToUser(call.recipientId, 'call:incoming', {
-      callId: call.id,
-      conversationId: call.conversationId,
-      caller: call.caller,
-      type: call.type,
-      createdAt: call.createdAt,
-    });
+    this.deliverCanonicalToUsers([call.recipientId], 'call:incoming', event);
 
     // Also dispatch notification alert for mobile/background/offline devices
     try {
@@ -122,121 +134,40 @@ export class CallsService {
     action: 'ringing' | 'accept' | 'decline' | 'busy',
     deviceId?: string
   ): Promise<{ success: boolean; call?: CallSession; error?: string; statusCode?: number }> {
-    const sessionRes = this.store.getCallSession(callId, calleeId);
-    if (!sessionRes.success || !sessionRes.call) {
-      return sessionRes;
-    }
+    if (!['ringing', 'accept', 'decline', 'busy'].includes(action)) return { success: false, error: 'Invalid response action', statusCode: 400 };
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const current = await this.callRepository.getForUpdate(client, callId, calleeId);
+        if (current.recipientId !== calleeId) throw new CallRepositoryError('Only the recipient can respond to this call', 403);
+        if (action === 'ringing' && current.status !== CallStatus.INITIATING) return { call: current, events: [], handledAction: undefined };
 
-    const call = sessionRes.call;
-
-    if (call.recipientId !== calleeId) {
-      return { success: false, error: 'Only the recipient can respond to this call', statusCode: 403 };
-    }
-
-    if (action === 'ringing') {
-      if (call.status === CallStatus.INITIATING) {
-        const updateRes = this.store.updateCallStatus(callId, calleeId, CallStatus.RINGING);
-        if (updateRes.success) {
-          this.realtime.emitToUser(call.callerId, 'call:ringing', {
-            callId: call.id,
-            conversationId: call.conversationId,
-            calleeId,
-          });
+        const events: Array<{ name: string; event: CanonicalRealtimeEvent; users: string[] }> = [];
+        let updated = current;
+        if (action === 'ringing') {
+          updated = await this.callRepository.transitionCall(client, callId, calleeId, CallStatus.RINGING);
+          events.push({ name: 'call:ringing', users: [current.callerId], event: await this.appendCanonicalEvent(client, 'call:ringing', `call:${callId}`, 'call', callId, calleeId, current.callerId, { callId, conversationId: current.conversationId, calleeId }) });
+        } else if (action === 'accept') {
+          updated = await this.callRepository.transitionCall(client, callId, calleeId, CallStatus.ACCEPTED);
+          events.push({ name: 'call:accepted', users: [current.callerId], event: await this.appendCanonicalEvent(client, 'call:accepted', `call:${callId}`, 'call', callId, calleeId, current.callerId, { callId, conversationId: current.conversationId, calleeId, deviceId }) });
+          updated = await this.callRepository.transitionCall(client, callId, calleeId, CallStatus.CONNECTING);
+          events.push({ name: 'call:connecting', users: [current.callerId, calleeId], event: await this.appendCanonicalEvent(client, 'call:connecting', `call:${callId}`, 'call', callId, calleeId, null, { callId, conversationId: current.conversationId }) });
+        } else if (action === 'decline') {
+          updated = await this.callRepository.transitionCall(client, callId, calleeId, CallStatus.DECLINED, { reason: CallEndReason.DECLINED });
+          events.push({ name: 'call:ended', users: [current.callerId], event: await this.appendCanonicalEvent(client, 'call:ended', `call:${callId}`, 'call', callId, calleeId, current.callerId, { callId, conversationId: current.conversationId, endedBy: calleeId, reason: CallEndReason.DECLINED, durationSeconds: 0 }) });
+        } else {
+          updated = await this.callRepository.transitionCall(client, callId, calleeId, CallStatus.BUSY, { reason: CallEndReason.BUSY });
+          events.push({ name: 'call:busy', users: [current.callerId], event: await this.appendCanonicalEvent(client, 'call:busy', `call:${callId}`, 'call', callId, calleeId, current.callerId, { callId, calleeId, reason: 'Callee is currently on another call' }) });
         }
-        return updateRes;
-      }
-      return { success: true, call };
+        return { call: updated, events, handledAction: action === 'accept' ? 'accepted' : action === 'decline' ? 'declined' : undefined };
+      });
+
+      if (action !== 'ringing' || result.events.length > 0) this.clearTimeout(callId);
+      if (result.handledAction) this.realtime.emitToUser(calleeId, 'call:handled_on_other_device', { callId, action: result.handledAction, handledByDeviceId: deviceId });
+      for (const item of result.events) this.deliverCanonicalToUsers(item.users, item.name, item.event);
+      return { success: true, call: result.call };
+    } catch (error) {
+      return this.failureResult(error);
     }
-
-    if (action === 'accept') {
-      this.clearTimeout(callId);
-
-      // Transition to ACCEPTED
-      const acceptRes = this.store.updateCallStatus(callId, calleeId, CallStatus.ACCEPTED);
-      if (!acceptRes.success) {
-        return acceptRes;
-      }
-
-      // Multi-device sync: notify other devices of the callee to stop ringing
-      this.realtime.emitToUser(calleeId, 'call:handled_on_other_device', {
-        callId,
-        action: 'accepted',
-        handledByDeviceId: deviceId,
-      });
-
-      // Notify caller that call was accepted
-      this.realtime.emitToUser(call.callerId, 'call:accepted', {
-        callId: call.id,
-        conversationId: call.conversationId,
-        calleeId,
-        deviceId,
-      });
-
-      // Automatically transition to CONNECTING
-      const connectingRes = this.store.updateCallStatus(callId, calleeId, CallStatus.CONNECTING);
-      this.realtime.emitToUser(call.callerId, 'call:connecting', {
-        callId: call.id,
-        conversationId: call.conversationId,
-      });
-      this.realtime.emitToUser(calleeId, 'call:connecting', {
-        callId: call.id,
-        conversationId: call.conversationId,
-      });
-
-      return connectingRes.success ? connectingRes : acceptRes;
-    }
-
-    if (action === 'decline') {
-      this.clearTimeout(callId);
-
-      const declineRes = this.store.updateCallStatus(callId, calleeId, CallStatus.DECLINED, {
-        reason: CallEndReason.DECLINED,
-      });
-
-      if (!declineRes.success) {
-        return declineRes;
-      }
-
-      // Multi-device sync: notify other devices of the callee to stop ringing
-      this.realtime.emitToUser(calleeId, 'call:handled_on_other_device', {
-        callId,
-        action: 'declined',
-        handledByDeviceId: deviceId,
-      });
-
-      // Notify caller that call was declined
-      this.realtime.emitToUser(call.callerId, 'call:ended', {
-        callId: call.id,
-        conversationId: call.conversationId,
-        endedBy: calleeId,
-        reason: CallEndReason.DECLINED,
-        durationSeconds: 0,
-      });
-
-      return declineRes;
-    }
-
-    if (action === 'busy') {
-      this.clearTimeout(callId);
-
-      const busyRes = this.store.updateCallStatus(callId, calleeId, CallStatus.BUSY, {
-        reason: CallEndReason.BUSY,
-      });
-
-      if (!busyRes.success) {
-        return busyRes;
-      }
-
-      this.realtime.emitToUser(call.callerId, 'call:busy', {
-        callId: call.id,
-        calleeId,
-        reason: 'Callee is currently on another call',
-      });
-
-      return busyRes;
-    }
-
-    return { success: false, error: 'Invalid response action', statusCode: 400 };
   }
 
   /**
@@ -246,31 +177,21 @@ export class CallsService {
     userId: string,
     callId: string
   ): Promise<{ success: boolean; call?: CallSession; error?: string; statusCode?: number }> {
-    const sessionRes = this.store.getCallSession(callId, userId);
-    if (!sessionRes.success || !sessionRes.call) {
-      return sessionRes;
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const current = await this.callRepository.getForUpdate(client, callId, userId);
+        const call = await this.callRepository.transitionCall(client, callId, userId, CallStatus.CONNECTED);
+        const event = await this.appendCanonicalEvent(client, 'call:connected', `call:${callId}`, 'call', callId, userId, null, {
+          callId: call.id, conversationId: call.conversationId, answeredAt: call.answeredAt || new Date().toISOString(),
+        });
+        return { current, call, event };
+      });
+      this.clearTimeout(callId);
+      this.deliverCanonicalToUsers([result.call.callerId, result.call.recipientId], 'call:connected', result.event);
+      return { success: true, call: result.call };
+    } catch (error) {
+      return this.failureResult(error);
     }
-
-    const call = sessionRes.call;
-    this.clearTimeout(callId);
-
-    const updateRes = this.store.updateCallStatus(callId, userId, CallStatus.CONNECTED);
-    if (!updateRes.success || !updateRes.call) {
-      return updateRes;
-    }
-
-    const connectedCall = updateRes.call;
-
-    // Notify both parties of CONNECTED state
-    const payload = {
-      callId: connectedCall.id,
-      conversationId: connectedCall.conversationId,
-      answeredAt: connectedCall.answeredAt || new Date().toISOString(),
-    };
-    this.realtime.emitToUser(connectedCall.callerId, 'call:connected', payload);
-    this.realtime.emitToUser(connectedCall.recipientId, 'call:connected', payload);
-
-    return { success: true, call: connectedCall };
   }
 
   /**
@@ -281,98 +202,32 @@ export class CallsService {
     callId: string,
     reason?: CallEndReason
   ): Promise<{ success: boolean; call?: CallSession; error?: string; statusCode?: number }> {
-    this.clearTimeout(callId);
-
-    const sessionRes = this.store.getCallSession(callId, userId);
-    if (!sessionRes.success || !sessionRes.call) {
-      return sessionRes;
-    }
-
-    const call = sessionRes.call;
-    const isCaller = call.callerId === userId;
-    const peerId = isCaller ? call.recipientId : call.callerId;
-
-    // Case 1: Caller cancels before call is answered
-    if (
-      isCaller &&
-      (call.status === CallStatus.INITIATING || call.status === CallStatus.RINGING)
-    ) {
-      const cancelRes = this.store.updateCallStatus(callId, userId, CallStatus.CANCELLED, {
-        reason: CallEndReason.CANCELLED,
-      });
-
-      if (!cancelRes.success || !cancelRes.call) {
-        return cancelRes;
-      }
-
-      // Stop ringing on all recipient devices
-      this.realtime.emitToUser(call.recipientId, 'call:handled_on_other_device', {
-        callId,
-        action: 'declined',
-      });
-
-      this.realtime.emitToUser(call.recipientId, 'call:ended', {
-        callId: call.id,
-        conversationId: call.conversationId,
-        endedBy: userId,
-        reason: CallEndReason.CANCELLED,
-        durationSeconds: 0,
-      });
-
-      // Dispatch Missed Call alert for recipient
-      try {
-        this.notifications.dispatchNotification({
-          recipientId: call.recipientId,
-          actorId: call.callerId,
-          type: NotificationType.CALL_MISSED,
-          category: NotificationCategory.CALL,
-          priority: NotificationPriority.HIGH,
-          title: 'Missed Call',
-          body: `Missed ${call.type === CallType.VIDEO ? 'video' : 'voice'} call from ${call.caller?.displayName || 'Caller'}`,
-          metadata: {
-            callId: call.id,
-            conversationId: call.conversationId,
-            callType: call.type,
-            actorName: call.caller?.displayName,
-            actorHandle: call.caller?.handle,
-            actorAvatar: call.caller?.avatarUrl,
-          },
-          targetEntityReference: {
-            entityType: 'call',
-            entityId: call.id,
-          },
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const current = await this.callRepository.getForUpdate(client, callId, userId);
+        const isCaller = current.callerId === userId;
+        const cancelled = isCaller && [CallStatus.INITIATING, CallStatus.RINGING].includes(current.status);
+        const finalReason = cancelled ? CallEndReason.CANCELLED : reason || CallEndReason.NORMAL;
+        const endedCall = await this.callRepository.transitionCall(client, callId, userId,
+          cancelled ? CallStatus.CANCELLED : CallStatus.ENDED, { reason: finalReason });
+        const peerId = isCaller ? current.recipientId : current.callerId;
+        const event = await this.appendCanonicalEvent(client, 'call:ended', `call:${callId}`, 'call', callId, userId, peerId, {
+          callId: endedCall.id,
+          conversationId: endedCall.conversationId,
+          endedBy: userId,
+          reason: finalReason,
+          durationSeconds: endedCall.durationSeconds,
         });
-      } catch {
-        // Non-blocking
-      }
-
-      return cancelRes;
+        return { call: endedCall, event, peerId, cancelled };
+      });
+      this.clearTimeout(callId);
+      if (result.cancelled) this.realtime.emitToUser(result.call.recipientId, 'call:handled_on_other_device', { callId, action: 'declined' });
+      this.deliverCanonicalToUsers([result.peerId], 'call:ended', result.event);
+      if (result.cancelled) this.dispatchMissedCallNotification(result.call);
+      return { success: true, call: result.call };
+    } catch (error) {
+      return this.failureResult(error);
     }
-
-    // Case 2: Standard call end
-    const targetStatus = CallStatus.ENDED;
-    const finalReason = reason || CallEndReason.NORMAL;
-
-    const endRes = this.store.updateCallStatus(callId, userId, targetStatus, {
-      reason: finalReason,
-    });
-
-    if (!endRes.success || !endRes.call) {
-      return endRes;
-    }
-
-    const endedCall = endRes.call;
-
-    // Emit call:ended to peer
-    this.realtime.emitToUser(peerId, 'call:ended', {
-      callId: endedCall.id,
-      conversationId: endedCall.conversationId,
-      endedBy: userId,
-      reason: finalReason,
-      durationSeconds: endedCall.durationSeconds,
-    });
-
-    return { success: true, call: endedCall };
   }
 
   /**
@@ -380,70 +235,20 @@ export class CallsService {
    */
   public async handleTimeout(callId: string): Promise<void> {
     this.clearTimeout(callId);
-
-    const callRes = this.store.getCallSession(callId);
-    if (!callRes.success || !callRes.call) return;
-
-    const call = callRes.call;
-    if (call.status !== CallStatus.INITIATING && call.status !== CallStatus.RINGING) {
-      return;
-    }
-
-    // Authoritatively mark as TIMEOUT
-    this.store.updateCallStatus(callId, call.callerId, CallStatus.TIMEOUT, {
-      reason: CallEndReason.TIMEOUT,
-    });
-
-    // Notify caller and callee
-    this.realtime.emitToUser(call.callerId, 'call:timeout', {
-      callId,
-      conversationId: call.conversationId,
-    });
-    this.realtime.emitToUser(call.callerId, 'call:ended', {
-      callId,
-      conversationId: call.conversationId,
-      endedBy: 'system',
-      reason: CallEndReason.TIMEOUT,
-      durationSeconds: 0,
-    });
-
-    this.realtime.emitToUser(call.recipientId, 'call:handled_on_other_device', {
-      callId,
-      action: 'declined',
-    });
-    this.realtime.emitToUser(call.recipientId, 'call:ended', {
-      callId,
-      conversationId: call.conversationId,
-      endedBy: 'system',
-      reason: CallEndReason.TIMEOUT,
-      durationSeconds: 0,
-    });
-
-    // Dispatch missed call notification to callee
     try {
-      this.notifications.dispatchNotification({
-        recipientId: call.recipientId,
-        actorId: call.callerId,
-        type: NotificationType.CALL_MISSED,
-        category: NotificationCategory.CALL,
-        priority: NotificationPriority.HIGH,
-        title: 'Missed Call',
-        body: `Missed ${call.type === CallType.VIDEO ? 'video' : 'voice'} call from ${call.caller?.displayName || 'Caller'}`,
-        metadata: {
-          callId: call.id,
-          conversationId: call.conversationId,
-          callType: call.type,
-          actorName: call.caller?.displayName,
-          actorHandle: call.caller?.handle,
-          actorAvatar: call.caller?.avatarUrl,
-        },
-        targetEntityReference: {
-          entityType: 'call',
-          entityId: call.id,
-        },
+      const result = await this.withTransaction(async (client) => {
+        const current = await this.callRepository.getForSystemUpdate(client, callId);
+        if (![CallStatus.INITIATING, CallStatus.RINGING].includes(current.status)) return undefined;
+        const call = await this.callRepository.transitionCall(client, callId, current.callerId, CallStatus.TIMEOUT, { reason: CallEndReason.TIMEOUT });
+        const timeoutEvent = await this.appendCanonicalEvent(client, 'call:timeout', `call:${callId}`, 'call', callId, null, call.recipientId, { callId, conversationId: call.conversationId });
+        return { call, timeoutEvent };
       });
-    } catch {
-      // Ignore notification failures
+      if (!result) return;
+      this.deliverCanonicalToUsers([result.call.callerId, result.call.recipientId], 'call:timeout', result.timeoutEvent);
+      this.realtime.emitToUser(result.call.recipientId, 'call:handled_on_other_device', { callId, action: 'declined' });
+      this.dispatchMissedCallNotification(result.call);
+    } catch (error) {
+      console.error('Durable call timeout failed:', error);
     }
   }
 
@@ -454,12 +259,14 @@ export class CallsService {
     senderId: string,
     dto: SignalCallDTO
   ): Promise<{ success: boolean; error?: string; statusCode?: number }> {
-    const sessionRes = this.store.getCallSession(dto.callId, senderId);
-    if (!sessionRes.success || !sessionRes.call) {
-      return sessionRes;
+    let call: CallSession;
+    try {
+      const result = await this.callRepository.getForUser(dto.callId, senderId);
+      if (!result) return { success: false, error: 'Call session not found', statusCode: 404 };
+      call = result;
+    } catch (error) {
+      return this.failureResult(error);
     }
-
-    const call = sessionRes.call;
 
     // Anti-IDOR: Target must be the other participant
     const expectedPeer = call.callerId === senderId ? call.recipientId : call.callerId;
@@ -502,27 +309,18 @@ export class CallsService {
     userId: string,
     dto: UpdateCallMediaDTO
   ): Promise<{ success: boolean; error?: string; statusCode?: number }> {
-    const sessionRes = this.store.getCallSession(dto.callId, userId);
-    if (!sessionRes.success || !sessionRes.call) {
-      return sessionRes;
+    try {
+      const call = await this.withTransaction(async (client) => {
+        const current = await this.callRepository.getForUpdate(client, dto.callId, userId);
+        await this.callRepository.updateParticipantMedia(client, dto.callId, userId, dto.isMuted, dto.isVideoOff);
+        return current;
+      });
+      const peerId = call.callerId === userId ? call.recipientId : call.callerId;
+      this.realtime.emitToUser(peerId, 'call:media_state', { callId: dto.callId, userId, isMuted: dto.isMuted, isVideoOff: dto.isVideoOff });
+      return { success: true };
+    } catch (error) {
+      return this.failureResult(error);
     }
-
-    const call = sessionRes.call;
-    const updateRes = this.store.updateCallMediaState(dto.callId, userId, dto.isMuted, dto.isVideoOff);
-    if (!updateRes.success) {
-      return updateRes;
-    }
-
-    const peerId = call.callerId === userId ? call.recipientId : call.callerId;
-
-    this.realtime.emitToUser(peerId, 'call:media_state', {
-      callId: dto.callId,
-      userId,
-      isMuted: dto.isMuted,
-      isVideoOff: dto.isVideoOff,
-    });
-
-    return { success: true };
   }
 
   /**
@@ -532,11 +330,16 @@ export class CallsService {
     userId: string,
     callId: string
   ): Promise<{ success: boolean; call?: CallSession; error?: string; statusCode?: number }> {
-    return this.store.getCallSession(callId, userId);
+    try {
+      const call = await this.callRepository.getForUser(callId, userId);
+      return call ? { success: true, call } : { success: false, error: 'Call session not found', statusCode: 404 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
-  public getActiveCallForUser(userId: string): CallSession | undefined {
-    return this.store.getActiveCallForUser(userId);
+  public async getActiveCallForUser(userId: string): Promise<CallSession | undefined> {
+    return this.callRepository.getActiveForUser(userId);
   }
 
   /**
@@ -546,7 +349,12 @@ export class CallsService {
     userId: string,
     query?: CallHistoryQueryDTO
   ): Promise<{ success: boolean; calls: CallHistoryItem[]; total: number; statusCode?: number }> {
-    return this.store.getCallHistory(userId, query);
+    try {
+      const result = await this.callRepository.getHistory(userId, query);
+      return { success: true, ...result };
+    } catch (error) {
+      return { success: false, calls: [], total: 0, ...this.errorFields(error) };
+    }
   }
 
   /**
@@ -583,26 +391,59 @@ export class CallsService {
     };
   }
 
-  public createVoiceRoom(ownerId: string, dto: CreateVoiceRoomDTO): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
-    const result = this.store.createVoiceRoom(ownerId, dto);
-    if (result.success && result.room) this.realtime.emitToUser(ownerId, 'voice-room:created', { room: this.publicRoom(result.room) });
-    return result;
+  public async createVoiceRoom(ownerId: string, dto: CreateVoiceRoomDTO): Promise<{ success: boolean; room?: VoiceRoom; error?: string; statusCode?: number }> {
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const room = await this.voiceRoomRepository.create(client, ownerId, dto);
+        const payload = { roomId: room.id, room: this.publicRoom(room) };
+        const event = await this.appendCanonicalEvent(client, 'voice-room:created', `voice-room:${room.id}`, 'voice_room', room.id, ownerId, null, payload);
+        return { room, event };
+      });
+      this.deliverCanonicalToUsers([ownerId], 'voice-room:created', result.event);
+      return { success: true, room: result.room, statusCode: 201 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
-  public getVoiceRoom(roomId: string, userId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
-    return this.store.getVoiceRoom(roomId, userId);
+  public async getVoiceRoom(roomId: string, userId: string): Promise<{ success: boolean; room?: VoiceRoom; error?: string; statusCode?: number }> {
+    try {
+      const room = await this.voiceRoomRepository.get(roomId, userId);
+      return room ? { success: true, room, statusCode: 200 } : { success: false, error: 'Voice room not found or unavailable', statusCode: 404 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
-  public joinVoiceRoom(userId: string, roomId: string, dto: JoinVoiceRoomDTO): { success: boolean; room?: VoiceRoom; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
-    const result = this.store.joinVoiceRoom(roomId, userId, dto);
-    if (result.success && result.room && result.participant) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_joined', { participant: this.publicParticipant(result.participant) });
-    return result;
+  public async joinVoiceRoom(userId: string, roomId: string, dto: JoinVoiceRoomDTO): Promise<{ success: boolean; room?: VoiceRoom; participant?: VoiceRoomParticipant; error?: string; statusCode?: number }> {
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const mutation = await this.voiceRoomRepository.join(client, roomId, userId, dto);
+        if (!mutation.changed) return { mutation };
+        const payload = { roomId, participant: this.publicParticipant(mutation.participant!) };
+        const event = await this.appendCanonicalEvent(client, mutation.eventType, `voice-room:${roomId}`, 'voice_room', roomId, userId, null, payload);
+        return { mutation, event };
+      });
+      if (result.event) this.deliverCanonicalToRoom(`voice-room:${roomId}`, result.mutation.eventType, result.event);
+      return { success: true, room: result.mutation.room, participant: result.mutation.participant, statusCode: 200 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
-  public leaveVoiceRoom(userId: string, roomId: string, deviceId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
-    const result = this.store.leaveVoiceRoom(roomId, userId, deviceId);
-    if (result.success && result.room) this.emitVoiceRoomEvent(roomId, 'voice-room:participant_left', { userId });
-    return result;
+  public async leaveVoiceRoom(userId: string, roomId: string, deviceId: string): Promise<{ success: boolean; room?: VoiceRoom; error?: string; statusCode?: number }> {
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const mutation = await this.voiceRoomRepository.leave(client, roomId, userId, deviceId);
+        const payload = { roomId, userId, participant: this.publicParticipant(mutation.participant!) };
+        const event = await this.appendCanonicalEvent(client, mutation.eventType, `voice-room:${roomId}`, 'voice_room', roomId, userId, null, payload);
+        return { mutation, event };
+      });
+      this.deliverCanonicalToRoom(`voice-room:${roomId}`, result.mutation.eventType, result.event);
+      return { success: true, room: result.mutation.room, statusCode: 200 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
   public updateVoiceRoomMedia(userId: string, dto: VoiceRoomMediaDTO): { success: boolean; participant?: VoiceRoomParticipant; error?: string; statusCode?: number } {
@@ -629,10 +470,18 @@ export class CallsService {
     return result;
   }
 
-  public endVoiceRoom(ownerId: string, roomId: string): { success: boolean; room?: VoiceRoom; error?: string; statusCode?: number } {
-    const result = this.store.endVoiceRoom(ownerId, roomId);
-    if (result.success) this.emitVoiceRoomEvent(roomId, 'voice-room:ended', { roomId });
-    return result;
+  public async endVoiceRoom(ownerId: string, roomId: string): Promise<{ success: boolean; room?: VoiceRoom; error?: string; statusCode?: number }> {
+    try {
+      const result = await this.withTransaction(async (client) => {
+        const mutation = await this.voiceRoomRepository.end(client, roomId, ownerId);
+        const event = await this.appendCanonicalEvent(client, 'voice-room:ended', `voice-room:${roomId}`, 'voice_room', roomId, ownerId, null, { roomId });
+        return { mutation, event };
+      });
+      this.deliverCanonicalToRoom(`voice-room:${roomId}`, 'voice-room:ended', result.event);
+      return { success: true, room: result.mutation.room, statusCode: 200 };
+    } catch (error) {
+      return this.failureResult(error);
+    }
   }
 
   private emitVoiceRoomEvent(roomId: string, event: string, payload: Record<string, unknown>): void {
@@ -651,7 +500,7 @@ export class CallsService {
   private scheduleTimeout(callId: string): void {
     this.clearTimeout(callId);
     const timeoutHandle = setTimeout(() => {
-      this.handleTimeout(callId);
+      void this.handleTimeout(callId);
     }, 45000);
 
     // Unref so process is not held open in tests
@@ -675,5 +524,116 @@ export class CallsService {
       clearTimeout(handle);
     }
     this.timeouts.clear();
+  }
+
+  private async withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await getDatabasePool().connect();
+    try {
+      await client.query('BEGIN');
+      const result = await operation(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async appendCanonicalEvent(
+    client: PoolClient,
+    internalEventType: string,
+    streamId: string,
+    scopeType: DurableJournalScopeType,
+    scopeId: string,
+    actorUserId: string | null,
+    targetAccountId: string | null,
+    payload: Record<string, unknown>,
+  ): Promise<CanonicalRealtimeEvent> {
+    const record = await this.journal.appendEvent({
+      eventId: randomUUID(),
+      streamId,
+      eventType: toRealtimeEventType(internalEventType),
+      actorUserId,
+      targetAccountId,
+      scopeType,
+      scopeId,
+      payload,
+    }, client);
+    if (record.sequence > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('Durable realtime sequence exceeds the safe WebSocket number range.');
+    }
+    return {
+      eventId: record.eventId,
+      eventType: toRealtimeEventType(internalEventType) as CanonicalRealtimeEvent['eventType'],
+      occurredAt: record.occurredAt,
+      streamId: record.streamId as CanonicalRealtimeEvent['streamId'],
+      sequence: Number(record.sequence),
+      payload,
+    };
+  }
+
+  private deliverCanonicalToUsers(userIds: string[], internalEventType: string, event: CanonicalRealtimeEvent): void {
+    try {
+      this.realtime.deliverCanonicalToUsers(userIds, internalEventType, event);
+    } catch (error) {
+      console.error('Post-commit realtime delivery failed:', error);
+    }
+  }
+
+  private deliverCanonicalToRoom(roomId: string, internalEventType: string, event: CanonicalRealtimeEvent): void {
+    try {
+      this.realtime.deliverCanonicalToRoom(roomId, internalEventType, event);
+    } catch (error) {
+      console.error('Post-commit realtime delivery failed:', error);
+    }
+  }
+
+  private errorFields(error: unknown): { error: string; statusCode: number } {
+    if (error instanceof CallRepositoryError || error instanceof VoiceRoomRepositoryError) {
+      return { error: error.message, statusCode: error.statusCode };
+    }
+    return { error: error instanceof Error ? error.message : String(error), statusCode: 500 };
+  }
+
+  private failureResult(error: unknown) {
+    return { success: false, ...this.errorFields(error) };
+  }
+
+  private dispatchMissedCallNotification(call: CallSession): void {
+    try {
+      this.notifications.dispatchNotification({
+        recipientId: call.recipientId,
+        actorId: call.callerId,
+        type: NotificationType.CALL_MISSED,
+        category: NotificationCategory.CALL,
+        priority: NotificationPriority.HIGH,
+        title: 'Missed Call',
+        body: `Missed ${call.type === CallType.VIDEO ? 'video' : 'voice'} call from ${call.caller?.displayName || 'Caller'}`,
+        metadata: {
+          callId: call.id,
+          conversationId: call.conversationId,
+          callType: call.type,
+          actorName: call.caller?.displayName,
+          actorHandle: call.caller?.handle,
+          actorAvatar: call.caller?.avatarUrl,
+        },
+        targetEntityReference: { entityType: 'call', entityId: call.id },
+      });
+    } catch {
+      // Notifications are a best-effort side effect after commit.
+    }
+  }
+}
+
+function toRealtimeEventType(internalEventType: string): string {
+  switch (internalEventType) {
+    case 'voice-room:created': return 'room:state';
+    case 'voice-room:participant_joined':
+    case 'voice-room:participant_state_changed': return 'room:participant-updated';
+    case 'voice-room:participant_left': return 'room:left';
+    case 'voice-room:ended': return 'room:terminated';
+    default: return internalEventType;
   }
 }

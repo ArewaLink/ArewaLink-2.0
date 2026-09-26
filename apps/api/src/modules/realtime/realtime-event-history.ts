@@ -29,20 +29,13 @@ const replayableEventTypes: Record<string, RealtimeEventType> = {
   'call:ended': 'call:ended',
   'call:busy': 'call:busy',
   'call:timeout': 'call:timeout',
-  'voice-room:state': 'room:state',
-  'voice-room:participant_joined': 'room:participant-updated',
-  'voice-room:participant_left': 'room:left',
-  'voice-room:participant_state_changed': 'room:participant-updated',
-  'voice-room:participant_muted': 'room:participant-updated',
-  'voice-room:participant_removed': 'room:participant-updated',
-  'voice-room:ended': 'room:terminated',
 };
 
 export class RealtimeEventHistory {
   private readonly events = new Map<RealtimeStreamId, CanonicalRealtimeEvent[]>();
   private readonly sequences = new Map<RealtimeStreamId, number>();
 
-  constructor(private readonly maxEventsPerStream = 256) {}
+  constructor(private readonly maxEventsPerStream = 256) { }
 
   public record(internalEventType: string, payload: Record<string, unknown>): CanonicalRealtimeEvent | undefined {
     const eventType = replayableEventTypes[internalEventType];

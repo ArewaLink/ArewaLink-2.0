@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { checkDatabaseConnection, getDatabasePool } from '../../apps/api/src/modules/database/database.provider.ts';
 import { AuthStore } from '../../apps/api/src/modules/auth/auth.store.ts';
 import { CryptoService } from '../../apps/api/src/modules/auth/crypto.service.ts';
 import { CallsService } from '../../apps/api/src/modules/calls/calls.service.ts';
@@ -19,8 +21,23 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
   error?: string;
 }> {
   const name = 'Step 12: Voice & Video Calling Foundation, WebRTC Signaling & Authoritative State Machine';
+  const callIds: string[] = [];
+  let seedCallId: string | undefined;
+  let testConversationId: string | undefined;
+  let insertedBlockId: string | undefined;
+  const directConversationKeys = new Set<string>();
+  const existingDirectConversationIds = new Set<string>();
+  const insertedAccountIds: string[] = [];
+  const insertedProfileUserIds: string[] = [];
+  let callsService: CallsService | undefined;
+  let pool: ReturnType<typeof getDatabasePool> | undefined;
 
   try {
+    const health = await checkDatabaseConnection();
+    if (!health.connected || health.database !== 'arewalink_v2_db') {
+      throw new Error(health.error || `Expected PostgreSQL database arewalink_v2_db; connected=${health.database || 'none'}`);
+    }
+    pool = getDatabasePool();
     const store = AuthStore.getInstance();
     store.resetForTesting();
 
@@ -28,13 +45,55 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     realtime.resetForTesting();
 
     const notifService = NotificationsService.getInstance();
-    const callsService = CallsService.getInstance();
+    callsService = CallsService.getInstance();
     callsService.clearAllTimeouts();
 
     const aminaId = 'a1111111-1111-4111-8111-111111111111'; // Doctor
     const abubakarId = 'a2222222-2222-4222-8222-222222222222'; // Admin
     const fatimaId = 'a3333333-3333-4333-8333-333333333333'; // Moderator
     const zainabId = 'a4444444-4444-4444-8444-444444444444'; // Doctor
+
+    for (const [index, userId] of [aminaId, abubakarId, fatimaId, zainabId].entries()) {
+      const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
+      const insertedAccount = await pool.query<{ id: string }>(
+        `INSERT INTO accounts (id, phone_number, handle, password_hash, password_salt, status)
+         VALUES ($1::uuid, $2, $3, 'test-hash', 'test-salt', 'active')
+         ON CONFLICT (id) DO NOTHING RETURNING id`,
+        [userId, `+1${suffix}`, `calltest_${suffix}`],
+      );
+      if (insertedAccount.rows[0]) insertedAccountIds.push(insertedAccount.rows[0].id);
+      const insertedProfile = await pool.query<{ user_id: string }>(
+        `INSERT INTO profiles (user_id, full_name) VALUES ($1::uuid, $2)
+         ON CONFLICT (user_id) DO NOTHING RETURNING user_id`,
+        [userId, ['Amina', 'Abubakar', 'Fatima', 'Zainab'][index]],
+      );
+      if (insertedProfile.rows[0]) insertedProfileUserIds.push(insertedProfile.rows[0].user_id);
+    }
+    const conversation = await pool.query<{ id: string }>(
+      "INSERT INTO conversations (type, created_by, title) VALUES ('group', $1::uuid, 'Call test fixture') RETURNING id",
+      [aminaId],
+    );
+    testConversationId = conversation.rows[0].id;
+    for (const peerId of [abubakarId, fatimaId, zainabId]) {
+      const [first, second] = [aminaId, peerId].sort();
+      directConversationKeys.add(`direct:${first}:${second}`);
+    }
+    const preexistingDirects = await pool.query<{ id: string }>(
+      "SELECT id FROM conversations WHERE direct_key = ANY($1::text[]) AND type = 'direct'",
+      [[...directConversationKeys]],
+    );
+    for (const row of preexistingDirects.rows) existingDirectConversationIds.add(row.id);
+    await pool.query(
+      `INSERT INTO conversation_members (conversation_id, user_id, role)
+       VALUES ($1::uuid, $2::uuid, 'owner'), ($1::uuid, $3::uuid, 'member')`,
+      [testConversationId, aminaId, abubakarId],
+    );
+    seedCallId = randomUUID();
+    await pool.query(
+      `INSERT INTO call_sessions (id, conversation_id, caller_id, recipient_id, call_type, status, duration_seconds)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'audio', 'ended', 12)`,
+      [seedCallId, testConversationId, aminaId, abubakarId],
+    );
 
     // =========================================================================
     // 1. VERIFY SEEDED CALL RECORDS & HISTORY
@@ -69,6 +128,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     }
 
     const call1 = initRes.call;
+    callIds.push(call1.id);
     if (call1.status !== CallStatus.INITIATING || call1.type !== CallType.AUDIO) {
       return { name, passed: false, error: 'Call session initialized with incorrect status or type' };
     }
@@ -86,7 +146,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       return { name, passed: false, error: 'Anti-IDOR failure: non-participant accessed private call session' };
     }
 
-    const unauthorizedUpdate = store.updateCallStatus(call1.id, fatimaId, CallStatus.ACCEPTED);
+    const unauthorizedUpdate = await callsService.markConnected(fatimaId, call1.id);
     if (unauthorizedUpdate.success) {
       return { name, passed: false, error: 'Anti-IDOR failure: non-participant modified call status' };
     }
@@ -95,7 +155,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     // 4. AUTHORITATIVE STATE MACHINE ENFORCEMENT
     // =========================================================================
     // Attempt illegal transition: INITIATING -> CONNECTED without ACCEPTED
-    const illegalTransition = store.updateCallStatus(call1.id, aminaId, CallStatus.CONNECTED);
+    const illegalTransition = await callsService.markConnected(aminaId, call1.id);
     if (illegalTransition.success) {
       return { name, passed: false, error: 'State machine failure: allowed skipping ACCEPTED state to CONNECTED' };
     }
@@ -177,7 +237,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     }
 
     // Cannot transition from terminal state ENDED to CONNECTED
-    const postEndTransition = store.updateCallStatus(call1.id, aminaId, CallStatus.CONNECTED);
+    const postEndTransition = await callsService.markConnected(aminaId, call1.id);
     if (postEndTransition.success) {
       return { name, passed: false, error: 'State machine failure: allowed resurrecting ended call session' };
     }
@@ -200,6 +260,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       recipientId: zainabId,
       type: CallType.VIDEO,
     });
+    if (cancelCallRes.call) callIds.push(cancelCallRes.call.id);
     if (!cancelCallRes.success || !cancelCallRes.call) {
       return { name, passed: false, error: 'Failed to initiate video call for cancellation test' };
     }
@@ -231,14 +292,35 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       recipientId: fatimaId,
       type: CallType.AUDIO,
     });
+    if (timeoutCallRes.call) callIds.push(timeoutCallRes.call.id);
     if (!timeoutCallRes.success || !timeoutCallRes.call) {
       return { name, passed: false, error: 'Failed to initiate call for timeout test' };
     }
 
+    let liveTimeoutEventId: string | undefined;
+    const captureTimeoutEvent = (payload: unknown) => {
+      liveTimeoutEventId = realtime.getReplayMetadata(payload)?.eventId;
+    };
+    realtime.on(`user:${aminaId}:call:timeout`, captureTimeoutEvent);
     await callsService.handleTimeout(timeoutCallRes.call.id);
+    realtime.off(`user:${aminaId}:call:timeout`, captureTimeoutEvent);
     const postTimeoutSession = await callsService.getCallSession(aminaId, timeoutCallRes.call.id);
     if (postTimeoutSession.call?.status !== CallStatus.TIMEOUT) {
       return { name, passed: false, error: 'Expected call session status to be TIMEOUT after timeout handler' };
+    }
+    const timeoutJournal = await pool.query<{ event_id: string; event_type: string }>(
+      'SELECT event_id, event_type FROM realtime_event_journal WHERE stream_id = $1',
+      [`call:${timeoutCallRes.call.id}`],
+    );
+    const timeoutEvents = timeoutJournal.rows.filter((event) => event.event_type === 'call:timeout');
+    if (timeoutEvents.length !== 1) {
+      return { name, passed: false, error: `Expected exactly one durable call:timeout event, found ${timeoutEvents.length}` };
+    }
+    if (timeoutJournal.rows.some((event) => event.event_type === 'call:ended')) {
+      return { name, passed: false, error: 'Timeout transition incorrectly created a durable call:ended event' };
+    }
+    if (!liveTimeoutEventId || timeoutEvents[0].event_id !== liveTimeoutEventId) {
+      return { name, passed: false, error: 'Live timeout delivery and durable journal did not preserve canonical event identity' };
     }
 
     // =========================================================================
@@ -246,6 +328,11 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
     // =========================================================================
     // Amina blocks Fatima
     store.blockUser(aminaId, fatimaId);
+    const insertedBlock = await pool.query<{ id: string }>(
+      'INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1::uuid, $2::uuid) ON CONFLICT (blocker_id, blocked_id) DO NOTHING RETURNING id',
+      [aminaId, fatimaId],
+    );
+    insertedBlockId = insertedBlock.rows[0]?.id;
 
     // Fatima attempts to call Amina
     const blockedCall = await callsService.initiateCall(fatimaId, {
@@ -258,6 +345,7 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
 
     // Unblock for cleanup
     store.unblockUser(aminaId, fatimaId);
+    if (insertedBlockId) await pool.query('DELETE FROM user_blocks WHERE id = $1::uuid', [insertedBlockId]);
 
     // =========================================================================
     // 10. WEBRTC CONFIGURATION & CONTROLLER ENDPOINTS
@@ -305,9 +393,26 @@ export async function testVoiceAndVideoCallingFoundation(): Promise<{
       return { name, passed: false, error: 'CallsController failed to reject initiation with missing recipient' };
     }
 
-    callsService.clearAllTimeouts();
     return { name, passed: true };
   } catch (err: any) {
     return { name, passed: false, error: err?.message || String(err) };
+  } finally {
+    callsService?.clearAllTimeouts();
+    if (pool && callIds.length > 0) {
+      await pool.query('DELETE FROM realtime_event_journal WHERE stream_id = ANY($1::text[])', [callIds.map((id) => `call:${id}`)]).catch(() => undefined);
+      await pool.query('DELETE FROM realtime_event_stream_counters WHERE stream_id = ANY($1::text[])', [callIds.map((id) => `call:${id}`)]).catch(() => undefined);
+      await pool.query('DELETE FROM call_sessions WHERE id = ANY($1::uuid[])', [callIds]).catch(() => undefined);
+    }
+    if (pool && seedCallId) await pool.query('DELETE FROM call_sessions WHERE id = $1::uuid', [seedCallId]).catch(() => undefined);
+    if (pool && testConversationId) await pool.query('DELETE FROM conversations WHERE id = $1::uuid', [testConversationId]).catch(() => undefined);
+    if (pool && directConversationKeys.size > 0) {
+      await pool.query(
+        "DELETE FROM conversations WHERE direct_key = ANY($1::text[]) AND type = 'direct' AND NOT (id = ANY($2::uuid[]))",
+        [[...directConversationKeys], [...existingDirectConversationIds]],
+      ).catch(() => undefined);
+    }
+    if (pool && insertedBlockId) await pool.query('DELETE FROM user_blocks WHERE id = $1::uuid', [insertedBlockId]).catch(() => undefined);
+    if (pool && insertedProfileUserIds.length > 0) await pool.query('DELETE FROM profiles WHERE user_id = ANY($1::uuid[])', [insertedProfileUserIds]).catch(() => undefined);
+    if (pool && insertedAccountIds.length > 0) await pool.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [insertedAccountIds]).catch(() => undefined);
   }
 }

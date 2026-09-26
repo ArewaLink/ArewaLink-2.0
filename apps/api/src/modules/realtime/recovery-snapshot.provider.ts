@@ -24,7 +24,7 @@ export class RecoverySnapshotProvider {
     private readonly calls = CallsService.getInstance(),
   ) {}
 
-  public getSnapshot(user: AuthenticatedUserContext, connectionId: string, clientGeneration: number, correlationId: string): RecoverySnapshot {
+  public async getSnapshot(user: AuthenticatedUserContext, connectionId: string, clientGeneration: number, correlationId: string): Promise<RecoverySnapshot> {
     const roomIds = this.realtime.getSubscribedRooms(connectionId);
     const roomStates: Array<Record<string, unknown>> = [];
     const activeVoiceRooms: Array<Record<string, unknown>> = [];
@@ -36,15 +36,21 @@ export class RecoverySnapshotProvider {
       }
 
       const voiceRoomId = roomId.slice('voice-room:'.length);
-      const result = this.calls.getVoiceRoom(voiceRoomId, user.userId);
-      if (!result.success || !result.room) continue;
+      const result = await this.calls.getVoiceRoom(voiceRoomId, user.userId);
+      if (!result.success) {
+        if ((result.statusCode ?? 500) >= 500) {
+          throw new Error(result.error || 'Voice room recovery failed');
+        }
+        continue;
+      }
+      if (!result.room) continue;
       roomStates.push({ roomId, roomType: 'voice-room', room: result.room });
       if (result.room.participants.some((participant) => participant.userId === user.userId && participant.state === 'active')) {
         activeVoiceRooms.push(result.room as unknown as Record<string, unknown>);
       }
     }
 
-    const activeCall = this.calls.getActiveCallForUser(user.userId);
+    const activeCall = await this.calls.getActiveCallForUser(user.userId);
     const presence = this.realtime.getUserPresence(user.userId, user.userId);
 
     return {

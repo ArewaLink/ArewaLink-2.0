@@ -27,6 +27,7 @@ import { AuthGuard } from '../auth/auth.guard.ts';
 import { InMemoryPresenceRepository, PresenceRepository, PostgresPresenceRepository } from './presence.repository.ts';
 import { AbuseControlService, ABUSE_POLICIES } from '../abuse/abuse.service.ts';
 import { CanonicalRealtimeEvent, RealtimeEventHistory } from './realtime-event-history.ts';
+import { PostgresVoiceRoomRepository } from '../calls/voice-room.repository.ts';
 
 export interface ConnectedClient {
   socketId: string;
@@ -64,6 +65,7 @@ export class RealtimeService {
   private typingIndicators: Map<string, TypingState> = new Map(); // "convId:userId" -> TypingState
   private store: AuthStore;
   private presenceRepository: PresenceRepository;
+  private voiceRoomRepository?: PostgresVoiceRoomRepository;
   private readonly eventHistory: RealtimeEventHistory;
   private readonly replayMetadata = new WeakMap<object, CanonicalRealtimeEvent>();
   private abuse = new AbuseControlService();
@@ -72,7 +74,7 @@ export class RealtimeService {
   private readonly minimumHeartbeatIntervalMs = 5000;
   private readonly staleSweepInterval: NodeJS.Timeout;
 
-  constructor(store?: AuthStore, presenceRepository?: PresenceRepository, eventHistory: RealtimeEventHistory = new RealtimeEventHistory()) {
+  constructor(store?: AuthStore, presenceRepository?: PresenceRepository, eventHistory: RealtimeEventHistory = new RealtimeEventHistory(), voiceRoomRepository?: PostgresVoiceRoomRepository) {
     this.store = store || AuthStore.getInstance();
     this.presenceRepository = presenceRepository || (
       process.env.PRESENCE_REPOSITORY === 'postgres'
@@ -80,6 +82,7 @@ export class RealtimeService {
         : new InMemoryPresenceRepository()
     );
     this.eventHistory = eventHistory;
+    this.voiceRoomRepository = voiceRoomRepository;
     this.staleSweepInterval = setInterval(() => this.expireStaleConnections(), this.heartbeatIntervalMs);
     this.staleSweepInterval.unref?.();
   }
@@ -154,6 +157,31 @@ export class RealtimeService {
     this.emit(event, { ...payload, targetUserId: userId });
     this.emit(`user:${userId}:${event}`, payload);
     if (ownsReplayMetadata) this.replayMetadata.delete(payload);
+  }
+
+  public deliverCanonicalToUsers(userIds: string[], event: string, canonical: CanonicalRealtimeEvent): void {
+    const payload = canonical.payload;
+    this.replayMetadata.set(payload, canonical);
+    for (const userId of new Set(userIds)) {
+      const sockets = this.userToSockets.get(userId);
+      if (sockets) {
+        for (const socketId of sockets) this.emit(`socket:${socketId}:${event}`, payload);
+      }
+      this.emit(event, { ...payload, targetUserId: userId });
+      this.emit(`user:${userId}:${event}`, payload);
+    }
+    this.replayMetadata.delete(payload);
+  }
+
+  public deliverCanonicalToRoom(roomKey: string, event: string, canonical: CanonicalRealtimeEvent): void {
+    const payload = canonical.payload;
+    this.replayMetadata.set(payload, canonical);
+    const sockets = this.roomSubscriptions.get(roomKey);
+    if (sockets) {
+      for (const socketId of sockets) this.emit(`socket:${socketId}:${event}`, payload);
+    }
+    this.emit(event, { ...payload, roomId: roomKey.slice('voice-room:'.length) });
+    this.replayMetadata.delete(payload);
   }
 
   // ============================================================================
@@ -482,16 +510,20 @@ export class RealtimeService {
     return { success: true };
   }
 
-  public subscribeToVoiceRoom(socketId: string, roomId: string): { success: boolean; error?: string; statusCode?: number } {
+  public async subscribeToVoiceRoom(socketId: string, roomId: string): Promise<{ success: boolean; error?: string; statusCode?: number }> {
     const client = this.clients.get(socketId);
     if (!client) return { success: false, error: 'Socket not authenticated', statusCode: 401 };
-    const room = this.store.getVoiceRoom(roomId, client.userId);
-    if (!room.success || !room.room) return { success: false, error: room.error || 'Voice room unavailable', statusCode: room.statusCode || 403 };
+    const room = await this.getVoiceRoomRepository().get(roomId, client.userId);
+    if (!room) return { success: false, error: 'Voice room unavailable', statusCode: 403 };
     const roomKey = `voice-room:${roomId}`;
     client.subscribedRooms.add(roomKey);
     this.joinRoomInternal(roomKey, socketId);
-    this.emitToSocket(socketId, 'voice-room:state', { room: room.room });
+    this.emitToSocket(socketId, 'voice-room:state', { room, roomId });
     return { success: true, statusCode: 200 };
+  }
+
+  public async canReplayVoiceRoom(userId: string, roomId: string): Promise<boolean> {
+    return this.getVoiceRoomRepository().canReplay(roomId, userId);
   }
 
   public unsubscribeFromVoiceRoom(socketId: string, roomId: string): { success: boolean } {
@@ -1043,5 +1075,10 @@ export class RealtimeService {
     this.eventListeners.clear();
     this.presenceState.clear();
     this.typingIndicators.clear();
+  }
+
+  private getVoiceRoomRepository(): PostgresVoiceRoomRepository {
+    this.voiceRoomRepository ||= new PostgresVoiceRoomRepository();
+    return this.voiceRoomRepository;
   }
 }

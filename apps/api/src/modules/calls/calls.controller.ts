@@ -363,6 +363,18 @@ export class CallsController {
     }
 
     const result = await this.callsService.getCallHistory(auth.user.userId, query);
+    if (!result.success) {
+      return {
+        success: false,
+        statusCode: result.statusCode || 500,
+        error: {
+          code: 'CALL_HISTORY_FAILED',
+          message: 'Failed to retrieve call history',
+        },
+        meta: this.createMeta(),
+      };
+    }
+
     return {
       success: true,
       statusCode: 200,
@@ -402,22 +414,22 @@ export class CallsController {
 
   async createVoiceRoom(authHeader: string | undefined, body: CreateVoiceRoomDTO): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
     const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
-    return this.roomResponse(this.callsService.createVoiceRoom(auth.user.userId, body), 201);
+    return this.roomResponse(await this.callsService.createVoiceRoom(auth.user.userId, body), 201);
   }
 
   async getVoiceRoom(authHeader: string | undefined, roomId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
     const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
-    return this.roomResponse(this.callsService.getVoiceRoom(roomId, auth.user.userId), 200);
+    return this.roomResponse(await this.callsService.getVoiceRoom(roomId, auth.user.userId), 200);
   }
 
   async joinVoiceRoom(authHeader: string | undefined, roomId: string, body: JoinVoiceRoomDTO): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
     const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
-    return this.roomResponse(this.callsService.joinVoiceRoom(auth.user.userId, roomId, body), 200);
+    return this.roomResponse(await this.callsService.joinVoiceRoom(auth.user.userId, roomId, body), 200);
   }
 
   async leaveVoiceRoom(authHeader: string | undefined, roomId: string, deviceId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
     const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
-    return this.roomResponse(this.callsService.leaveVoiceRoom(auth.user.userId, roomId, deviceId), 200);
+    return this.roomResponse(await this.callsService.leaveVoiceRoom(auth.user.userId, roomId, deviceId), 200);
   }
 
   async updateVoiceRoomMedia(authHeader: string | undefined, body: { roomId: string; isMuted?: boolean; isVideoOff?: boolean }): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
@@ -442,7 +454,7 @@ export class CallsController {
 
   async endVoiceRoom(authHeader: string | undefined, roomId: string): Promise<ApiResponseEnvelope<any> | ApiErrorEnvelope> {
     const auth = AuthGuard.authenticate(authHeader); if (!auth.authenticated || !auth.user) return auth.error!;
-    return this.roomResponse(this.callsService.endVoiceRoom(auth.user.userId, roomId), 200);
+    return this.roomResponse(await this.callsService.endVoiceRoom(auth.user.userId, roomId), 200);
   }
 
   private roomResponse(result: { success: boolean; room?: any; participant?: any; error?: string; statusCode?: number }, successCode: number): ApiResponseEnvelope<any> | ApiErrorEnvelope {
