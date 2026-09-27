@@ -1,4 +1,4 @@
-name: ArewaLink CI
+﻿name: ArewaLink CI
 
 on:
   pull_request:
@@ -17,14 +17,39 @@ jobs:
   validate:
     name: Validate, regress, and build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: arewalink_v2_db
+          POSTGRES_USER: arewalink_app
+          POSTGRES_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U arewalink_app -d arewalink_v2_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
     env:
       NODE_ENV: test
       APP_ENV: test
       API_PREFIX: /api/v1
       API_PORT: 4000
       APP_PORT: 3000
-      SEARCH_REPOSITORY: memory
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: arewalink_v2_db
+      DB_USER: arewalink_app
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_SSL_MODE: disable
+      DB_POOL_MIN: 2
+      DB_POOL_MAX: 20
+      SEARCH_REPOSITORY: postgres
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -38,6 +63,41 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Initialize PostgreSQL schema
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd database
+
+          for migration in migrations/*.sql; do
+            echo "Applying ${migration}"
+            PGPASSWORD="${DB_PASSWORD}" psql \
+              --host="${DB_HOST}" \
+              --port="${DB_PORT}" \
+              --username="${DB_USER}" \
+              --dbname="${DB_NAME}" \
+              --set=ON_ERROR_STOP=1 \
+              --file="${migration}"
+          done
+
+      - name: Verify PostgreSQL connection
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PGPASSWORD="${DB_PASSWORD}" psql \
+            --host="${DB_HOST}" \
+            --port="${DB_PORT}" \
+            --username="${DB_USER}" \
+            --dbname="${DB_NAME}" \
+            --command="SELECT current_database();"
 
       - name: Type-check and static validation
         run: npm run lint
