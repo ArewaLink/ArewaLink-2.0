@@ -20,13 +20,14 @@ const TEST_CREDENTIALS = {
   platform: 'web',
 };
 
+
 const DB_CONFIG = {
-  host: 'localhost',
-  port: 5432,
-  user: 'arewalink_app',
-  password: 'ArewaLink_Local_2026!',
-  database: 'arewalink_v2_db',
-  ssl: false,
+  host: process.env.DB_HOST ?? 'localhost',
+  port: Number(process.env.DB_PORT ?? 5432),
+  user: process.env.DB_USER ?? 'arewalink_app',
+  password: process.env.DB_PASSWORD ?? 'ArewaLink_Local_2026!',
+  database: process.env.DB_NAME ?? 'arewalink_v2_db',
+  ssl: process.env.DB_SSL_MODE === 'require',
 };
 
 async function fetchJson<T = any>(path: string, options: RequestInit = {}): Promise<T> {
@@ -530,3 +531,4 @@ if (process.argv[1]?.includes('notification-intelligence.test.ts')) {
 }
 
 export { testNotificationIntelligence };
+
