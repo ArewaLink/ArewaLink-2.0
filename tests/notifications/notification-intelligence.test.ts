@@ -1,11 +1,15 @@
 import { Pool } from 'pg';
 import { AuthStore } from '../../apps/api/src/modules/auth/auth.store.ts';
 import { NotificationsService } from '../../apps/api/src/modules/notifications/notifications.service.ts';
+import { PostgresNotificationPreferencesRepository } from '../../apps/api/src/modules/notifications/postgres-notification-preferences.repository.ts';
+import { RealtimeService } from '../../apps/api/src/modules/realtime/realtime.service.ts';
+import { PushDeliveryService } from '../../apps/api/src/modules/notifications/push-delivery.service.ts';
 import {
   NotificationCategory,
   NotificationChannel,
   NotificationFrequency,
   NotificationPriority,
+  NotificationType,
 } from '../../packages/shared-types/src/notification.ts';
 
 const API_BASE_URL = 'http://localhost:4000/api/v1';
@@ -102,6 +106,8 @@ async function verifyMigrationObjects(): Promise<void> {
 
 async function testNotificationIntelligence(): Promise<{ name: string; passed: boolean; error?: string }> {
   const name = 'Step 46: Notification Intelligence & Preference Optimization';
+  let persistencePool: Pool | undefined;
+  let cleanupUserId: string | undefined;
 
   try {
     const store = AuthStore.getInstance();
@@ -123,6 +129,13 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     const token = loginRes.data.tokens.accessToken;
     const userId = loginRes.data.user.userId;
 
+    cleanupUserId = userId;
+    persistencePool = new Pool(DB_CONFIG);
+    await persistencePool.query(
+      'DELETE FROM notification_preferences WHERE user_id = $1::uuid',
+      [userId],
+    );
+
     const prefsRes = await fetchJson<any>('/notification-preferences', {
       method: 'GET',
       headers: {
@@ -136,6 +149,7 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     assert(prefsRes.data.deliveryChannels?.push === true, 'Default push channel should be enabled');
     assert(prefsRes.data.deliveryChannels?.email === false, 'Default email channel should be disabled');
     assert(prefsRes.data.deliveryChannels?.sms === false, 'Default SMS channel should be disabled');
+    const initialPreferences = prefsRes.data;
 
     const categoriesRes = await fetchJson<any>('/notifications/categories', {
       method: 'GET',
@@ -187,6 +201,28 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     assert(reloadedPrefsRes?.data?.deliveryChannels?.push === false, 'push delivery channel did not persist');
     assert(reloadedPrefsRes?.data?.deliveryChannels?.email === true, 'email delivery channel did not persist');
 
+    persistencePool = new Pool(DB_CONFIG);
+    const durablePreferencesService = new NotificationsService(
+      store,
+      undefined,
+      undefined,
+      new PostgresNotificationPreferencesRepository(persistencePool),
+    );
+    const preferencesFromFreshService = await durablePreferencesService.getPreferences(userId);
+    assert(preferencesFromFreshService.frequency === NotificationFrequency.DIGEST, 'DIGEST did not persist through a fresh repository/service instance');
+    assert(preferencesFromFreshService.deliveryChannels?.push === false && preferencesFromFreshService.deliveryChannels.email === true, 'Delivery channels did not persist through a fresh repository/service instance');
+
+    const ownershipAttempt = await fetchJson<any>('/notification-preferences', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: 'a2222222-2222-4222-8222-222222222222', messages: true }),
+    });
+    assert(ownershipAttempt?.success === false && ownershipAttempt.statusCode === 400, 'Preference update accepted a body-supplied userId');
+    const afterOwnershipAttempt = await fetchJson<any>('/notification-preferences', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert(afterOwnershipAttempt?.data?.userId === userId && afterOwnershipAttempt?.data?.messages === false, 'Body-supplied userId changed or exposed another user preference');
+
     const eligibilityRes = await fetchJson<any>('/notifications/eligibility', {
       method: 'POST',
       headers: {
@@ -223,6 +259,75 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     });
 
     assert(enabledPrefs?.data?.messages === true, 'messages preference could not be re-enabled for follow-up checks');
+
+    await fetchJson('/notification-preferences', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deliveryChannels: { push: false, in_app: true, email: false, sms: false } }),
+    });
+    const pushChannelEligibility = await fetchJson<any>('/notifications/eligibility', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: NotificationCategory.MESSAGE, channel: NotificationChannel.PUSH }),
+    });
+    assert(pushChannelEligibility?.data?.eligible === false && pushChannelEligibility?.data?.reason === 'CHANNEL_DISABLED', 'Disabled push channel remained eligible');
+    const emailChannelEligibility = await fetchJson<any>('/notifications/eligibility', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: NotificationCategory.MESSAGE, channel: NotificationChannel.EMAIL }),
+    });
+    assert(emailChannelEligibility?.data?.eligible === false && emailChannelEligibility?.data?.reason === 'CHANNEL_DISABLED', 'Disabled email channel remained eligible');
+
+    const testRealtime = new RealtimeService(store);
+    let inAppDispatchCount = 0;
+    const captureInApp = () => { inAppDispatchCount += 1; };
+    testRealtime.on(`user:${userId}:notification:new`, captureInApp);
+    let stubPushCalls: number = 0;
+    const stubPush = {
+      deliverPushNotification: async () => {
+        stubPushCalls += 1;
+        return { successfulTokenIds: [], failedTokenIds: [], simulatedDeliveries: [], providerResults: [] };
+      },
+    } as unknown as PushDeliveryService;
+    const channelPolicyService = new NotificationsService(
+      store,
+      testRealtime,
+      stubPush,
+      new PostgresNotificationPreferencesRepository(persistencePool),
+    );
+    const pushDisabledDispatch = await channelPolicyService.dispatchNotification({
+      recipientId: userId,
+      type: NotificationType.MESSAGE,
+      category: NotificationCategory.MESSAGE,
+      title: 'Step 46 push policy test',
+      body: 'Push is disabled; in-app remains enabled.',
+    });
+    assert(pushDisabledDispatch.suppressedPush && !pushDisabledDispatch.suppressedInApp, 'Dispatch did not suppress only the disabled push channel');
+    assert(inAppDispatchCount === 1, 'Disabled push dispatched externally or suppressed the in-app channel');
+    assert(stubPushCalls === 0, 'Disabled push dispatched externally or suppressed the in-app channel');
+
+    await channelPolicyService.updatePreferences(userId, {
+      deliveryChannels: { in_app: false, push: true },
+      quietHoursEnabled: false,
+    });
+    const inAppDisabledDispatch = await channelPolicyService.dispatchNotification({
+      recipientId: userId,
+      type: NotificationType.MESSAGE,
+      category: NotificationCategory.MESSAGE,
+      title: 'Step 46 in-app policy test',
+      body: 'In-app is disabled; push remains eligible.',
+    });
+    assert(inAppDisabledDispatch.suppressedInApp && !inAppDisabledDispatch.suppressedPush, 'Dispatch did not suppress only the disabled in-app channel');
+    assert(inAppDispatchCount === 1, 'Disabled in-app channel was emitted or enabled push was not invoked');
+    const observedPushCalls = Number(stubPushCalls);
+    if (observedPushCalls !== 1) {
+      throw new Error('Disabled in-app channel was emitted or enabled push was not invoked');
+    }
+    testRealtime.off(`user:${userId}:notification:new`, captureInApp);
+
+    await channelPolicyService.updatePreferences(userId, {
+      deliveryChannels: { in_app: true, push: true, email: false, sms: false },
+    });
 
     const quietHoursRes = await fetchJson<any>('/notification-preferences', {
       method: 'PATCH',
@@ -362,6 +467,28 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     const serviceQuietHours = notifService.isQuietHoursActive(servicePrefs, fixedDate);
     assert(serviceQuietHours === true, 'NotificationsService quiet-hours helper should detect overnight quiet hours correctly');
 
+    await fetchJson('/notification-preferences', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: initialPreferences.messages,
+        groups: initialPreferences.groups,
+        calls: initialPreferences.calls,
+        mentions: initialPreferences.mentions,
+        connections: initialPreferences.connections,
+        reactions: initialPreferences.reactions,
+        sound: initialPreferences.sound,
+        vibration: initialPreferences.vibration,
+        messagePreviews: initialPreferences.messagePreviews,
+        quietHoursEnabled: initialPreferences.quietHoursEnabled,
+        quietHoursStart: initialPreferences.quietHoursStart,
+        quietHoursEnd: initialPreferences.quietHoursEnd,
+        quietHoursTimezone: initialPreferences.quietHoursTimezone,
+        frequency: initialPreferences.frequency,
+        deliveryChannels: initialPreferences.deliveryChannels,
+      }),
+    });
+
     return { name, passed: true };
   } catch (error: any) {
     return {
@@ -369,6 +496,19 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
       passed: false,
       error: error instanceof Error ? error.message : String(error),
     };
+  } finally {
+    if (persistencePool) {
+      try {
+        if (cleanupUserId) {
+          await persistencePool.query(
+            'DELETE FROM notification_preferences WHERE user_id = $1::uuid',
+            [cleanupUserId],
+          );
+        }
+      } finally {
+        await persistencePool.end();
+      }
+    }
   }
 }
 
@@ -378,7 +518,7 @@ if (process.argv[1]?.includes('notification-intelligence.test.ts')) {
       console.log(`================================================================`);
       console.log(`STEP 46: Notification Intelligence & Preference Optimization`);
       console.log(`================================================================`);
-      console.log(result.passed ? `✅ [PASS] ${result.name}` : `❌ [FAIL] ${result.name}: ${result.error}`);
+      console.log(result.passed ? `ÃƒÂ¢Ã…â€œÃ¢â‚¬Â¦ [PASS] ${result.name}` : `ÃƒÂ¢Ã‚ÂÃ…â€™ [FAIL] ${result.name}: ${result.error}`);
       if (!result.passed) {
         process.exitCode = 1;
       }

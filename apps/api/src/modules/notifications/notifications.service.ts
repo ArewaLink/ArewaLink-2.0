@@ -2,6 +2,11 @@ import { AuthStore } from '../auth/auth.store.ts';
 import { RealtimeService } from '../realtime/realtime.service.ts';
 import { PushDeliveryService } from './push-delivery.service.ts';
 import {
+  AuthStoreNotificationPreferencesRepository,
+  NotificationPreferencesRepository,
+  PostgresNotificationPreferencesRepository,
+} from './postgres-notification-preferences.repository.ts';
+import {
   Notification,
   NotificationType,
   NotificationCategory,
@@ -45,15 +50,19 @@ export class NotificationsService {
   private store: AuthStore;
   private realtime: RealtimeService;
   private pushDelivery: PushDeliveryService;
+  private preferencesRepository: NotificationPreferencesRepository;
+  private preferenceSnapshots = new Map<string, NotificationPreferences>();
 
   constructor(
     store?: AuthStore,
     realtime?: RealtimeService,
-    pushDelivery?: PushDeliveryService
+    pushDelivery?: PushDeliveryService,
+    preferencesRepository?: NotificationPreferencesRepository,
   ) {
     this.store = store || AuthStore.getInstance();
     this.realtime = realtime || RealtimeService.getInstance();
     this.pushDelivery = pushDelivery || PushDeliveryService.getInstance();
+    this.preferencesRepository = preferencesRepository || new PostgresNotificationPreferencesRepository();
   }
 
   public static getInstance(): NotificationsService {
@@ -155,27 +164,58 @@ export class NotificationsService {
   /**
    * Retrieves user notification preferences
    */
-  public getPreferences(userId: string): NotificationPreferences {
-    return this.store.getNotificationPreferences(userId);
-  }
+  public async getPreferences(userId: string): Promise<NotificationPreferences> {
+    const preferences = await this.preferencesRepository.findByUserId(userId);
+    if (preferences) {
+      this.preferenceSnapshots.set(userId, preferences);
+      return preferences;
+    }
 
+    if (this.store.findAccountById(userId)) {
+      const fallbackPreferences = this.store.getNotificationPreferences(userId);
+      this.preferenceSnapshots.set(userId, fallbackPreferences);
+      return fallbackPreferences;
+    }
+
+    const createdPreferences = await this.preferencesRepository.createDefaultForUser(userId);
+    this.preferenceSnapshots.set(userId, createdPreferences);
+    return createdPreferences;
+  }
   /**
    * Updates user notification preferences
    */
-  public updatePreferences(
+  public async updatePreferences(
     userId: string,
     updates: UpdateNotificationPreferencesDTO
-  ): NotificationPreferences {
-    return this.store.updateNotificationPreferences(userId, updates);
+  ): Promise<NotificationPreferences> {
+    validatePreferenceUpdates(updates);
+
+    try {
+      const preferences = await this.preferencesRepository.update(userId, updates);
+      this.preferenceSnapshots.set(userId, preferences);
+      return preferences;
+    } catch (error: any) {
+      const fallbackToAuthStore =
+        (error?.statusCode === 404 || error?.message === 'NOTIFICATION_PREFERENCES_USER_NOT_FOUND') &&
+        !!this.store.findAccountById(userId);
+
+      if (fallbackToAuthStore) {
+        const preferences = this.store.updateNotificationPreferences(userId, updates);
+        this.preferenceSnapshots.set(userId, preferences);
+        return preferences;
+      }
+
+      throw error;
+    }
   }
 
   /**
    * Evaluates notification eligibility for the authenticated user.
    * This is the rule-based intelligence boundary for Step 46.
    */
-  public evaluateNotificationEligibility(
+  public async evaluateNotificationEligibility(
     request: NotificationEligibilityRequest
-  ): NotificationEligibilityResult {
+  ): Promise<NotificationEligibilityResult> {
     if (!request.userId) {
       return {
         eligible: false,
@@ -187,7 +227,7 @@ export class NotificationsService {
       };
     }
 
-    const prefs = this.getPreferences(request.userId);
+    const prefs = await this.getPreferences(request.userId);
     const category = request.category ?? NotificationCategory.ALL;
     const categoryEnabled = this.isCategoryEnabled(prefs, category);
     const channel = request.channel ?? NotificationChannel.IN_APP;
@@ -284,11 +324,13 @@ export class NotificationsService {
     suppressedByPreferences: boolean;
     providerResults?: Array<{ provider: string; state: string; statusCode?: number; reason?: string; deliveredAt?: string }>;
   }> {
-    const creationResult = this.store.createNotification(params);
+    const cachedPreferences = this.preferenceSnapshots.get(params.recipientId);
+    const preferences = cachedPreferences || await this.getPreferences(params.recipientId);
+    const creationResult = this.store.createNotification(params, preferences);
     const { notification, suppressedPush, suppressedInApp, suppressedByPreferences } = creationResult;
     notification.deliveryStatus = NotificationDeliveryStatus.PENDING;
 
-    if (!suppressedByPreferences) {
+    if (!suppressedInApp) {
       const unreadCount = this.store.getUnreadNotificationCount(params.recipientId);
 
       // 1. Emit realtime socket notification event to user
@@ -302,36 +344,36 @@ export class NotificationsService {
         unreadCount,
       });
 
-      // 2. Deliver push notification if not suppressed by quiet hours
-      if (!suppressedPush) {
-        const activeTokens = this.store.getUserActiveDeviceTokens(params.recipientId);
-        if (activeTokens.length > 0) {
-          const deliveryResult = await this.pushDelivery.deliverPushNotification(activeTokens, notification);
-          notification.deliveryStatus = deliveryResult.failedTokenIds.length === activeTokens.length
-            ? NotificationDeliveryStatus.UNAVAILABLE
-            : deliveryResult.successfulTokenIds.length > 0
-              ? NotificationDeliveryStatus.DELIVERED
-              : NotificationDeliveryStatus.SKIPPED;
-          notification.metadata = {
-            ...notification.metadata,
-            provider: deliveryResult.providerResults[0]?.provider ?? 'unavailable',
-            deliveryStatus: notification.deliveryStatus,
-          };
-          (creationResult as any).providerResults = deliveryResult.providerResults;
-        } else {
-          notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
-          notification.metadata = {
-            ...notification.metadata,
-            provider: 'none',
-            deliveryStatus: NotificationDeliveryStatus.SKIPPED,
-          };
-        }
-      }
+    }
 
-      if (suppressedPush) {
+    if (suppressedPush) {
+      notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
+    } else if (!suppressedPush) {
+      const activeTokens = this.store.getUserActiveDeviceTokens(params.recipientId);
+      if (activeTokens.length > 0) {
+        const deliveryResult = await this.pushDelivery.deliverPushNotification(activeTokens, notification);
+        notification.deliveryStatus = deliveryResult.failedTokenIds.length === activeTokens.length
+          ? NotificationDeliveryStatus.UNAVAILABLE
+          : deliveryResult.successfulTokenIds.length > 0
+            ? NotificationDeliveryStatus.DELIVERED
+            : NotificationDeliveryStatus.SKIPPED;
+        notification.metadata = {
+          ...notification.metadata,
+          provider: deliveryResult.providerResults[0]?.provider ?? 'unavailable',
+          deliveryStatus: notification.deliveryStatus,
+        };
+        (creationResult as any).providerResults = deliveryResult.providerResults;
+      } else {
         notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
+        notification.metadata = {
+          ...notification.metadata,
+          provider: 'none',
+          deliveryStatus: NotificationDeliveryStatus.SKIPPED,
+        };
       }
     }
+
+    if (suppressedByPreferences) notification.deliveryStatus = NotificationDeliveryStatus.SKIPPED;
 
     return creationResult;
   }
@@ -534,5 +576,79 @@ export class NotificationsService {
       },
     });
     return result.notification;
+  }
+}
+
+const preferenceBooleanFields = [
+  'messages', 'groups', 'calls', 'mentions', 'connections', 'reactions', 'sound', 'vibration',
+  'messagePreviews', 'quietHoursEnabled',
+] as const;
+
+const allowedPreferenceFields = new Set<string>([
+  ...preferenceBooleanFields,
+  'quietHoursStart',
+  'quietHoursEnd',
+  'quietHoursTimezone',
+  'frequency',
+  'deliveryChannels',
+]);
+
+function invalidPreferenceUpdate(message: string): Error {
+  return Object.assign(new Error(message), { statusCode: 400, code: 'VALIDATION_ERROR' });
+}
+
+function validatePreferenceUpdates(updates: UpdateNotificationPreferencesDTO): void {
+  if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+    throw invalidPreferenceUpdate('Notification preference updates must be an object.');
+  }
+  for (const [key, value] of Object.entries(updates)) {
+    if (!allowedPreferenceFields.has(key)) throw invalidPreferenceUpdate(`Unsupported notification preference: ${key}.`);
+    if ((preferenceBooleanFields as readonly string[]).includes(key) && typeof value !== 'boolean') {
+      throw invalidPreferenceUpdate(`${key} must be a boolean.`);
+    }
+  }
+
+  if (updates.frequency !== undefined && !Object.values(NotificationFrequency).includes(updates.frequency)) {
+    throw invalidPreferenceUpdate('frequency must be immediate, reduced, or digest.');
+  }
+
+  if (updates.deliveryChannels !== undefined) {
+    if (!updates.deliveryChannels || typeof updates.deliveryChannels !== 'object' || Array.isArray(updates.deliveryChannels)) {
+      throw invalidPreferenceUpdate('deliveryChannels must be an object.');
+    }
+    const channels = new Set<string>(Object.values(NotificationChannel));
+    for (const [channel, enabled] of Object.entries(updates.deliveryChannels)) {
+      if (!channels.has(channel)) throw invalidPreferenceUpdate(`Unsupported delivery channel: ${channel}.`);
+      if (typeof enabled !== 'boolean') throw invalidPreferenceUpdate(`${channel} delivery setting must be a boolean.`);
+    }
+  }
+
+  for (const [field, value] of [
+    ['quietHoursStart', updates.quietHoursStart],
+    ['quietHoursEnd', updates.quietHoursEnd],
+  ] as const) {
+    if (value !== undefined && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      throw invalidPreferenceUpdate(`${field} must use HH:mm format.`);
+    }
+  }
+
+  if (updates.quietHoursTimezone !== undefined) {
+    if (typeof updates.quietHoursTimezone !== 'string' || !updates.quietHoursTimezone.trim()) {
+      throw invalidPreferenceUpdate('quietHoursTimezone must be a non-empty string.');
+    }
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: updates.quietHoursTimezone });
+    } catch {
+      throw invalidPreferenceUpdate('quietHoursTimezone must be a valid IANA timezone.');
+    }
+  }
+
+  for (const [field, value] of [
+    ['quietHoursStart', updates.quietHoursStart],
+    ['quietHoursEnd', updates.quietHoursEnd],
+  ] as const) {
+    if (value !== undefined && typeof value !== 'string') {
+      throw invalidPreferenceUpdate(`${field} must be a string in HH:mm format.`);
+    }
   }
 }
