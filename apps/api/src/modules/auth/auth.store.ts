@@ -4567,7 +4567,10 @@ export class AuthStore {
    * Evaluates whether quiet hours are currently in effect for a given user
    */
   public isQuietHoursActive(userId: string, targetDate?: Date): boolean {
-    const prefs = this.getNotificationPreferences(userId);
+    return this.isQuietHoursActiveForPreferences(this.getNotificationPreferences(userId), targetDate);
+  }
+
+  private isQuietHoursActiveForPreferences(prefs: NotificationPreferences, targetDate?: Date): boolean {
     if (!prefs.quietHoursEnabled) {
       return false;
     }
@@ -4618,13 +4621,13 @@ export class AuthStore {
       entityId: string;
     };
     expiresAt?: string;
-  }): {
+  }, preferenceOverride?: NotificationPreferences): {
     notification: Notification;
     suppressedPush: boolean;
     suppressedInApp: boolean;
     suppressedByPreferences: boolean;
   } {
-    const prefs = this.getNotificationPreferences(params.recipientId);
+    const prefs = preferenceOverride || this.getNotificationPreferences(params.recipientId);
     const isSecurity =
       params.type === NotificationType.SECURITY_NEW_LOGIN ||
       params.type === NotificationType.SECURITY_PASSWORD_CHANGED ||
@@ -4687,9 +4690,12 @@ export class AuthStore {
     }
 
     // Quiet hours evaluation: non-critical notifications suppress push/sound alerts
-    const inQuietHours = this.isQuietHoursActive(params.recipientId);
-    const suppressedPush = suppressedByPreferences || (inQuietHours && priority !== NotificationPriority.CRITICAL);
-    const suppressedInApp = suppressedByPreferences;
+    const inQuietHours = this.isQuietHoursActiveForPreferences(prefs);
+    const channelPreferences = prefs.deliveryChannels;
+    const suppressedPush = suppressedByPreferences
+      || channelPreferences?.push === false
+      || (inQuietHours && priority !== NotificationPriority.CRITICAL);
+    const suppressedInApp = suppressedByPreferences || channelPreferences?.in_app === false;
 
     // In-app notifications retain the full message body for the authenticated user,
     // while push delivery sanitization handles preview masking based on recipient preferences.

@@ -218,7 +218,7 @@ export class NotificationsController {
       return auth.error!;
     }
 
-    const prefs = this.notificationsService.getPreferences(auth.user.userId);
+    const prefs = await this.notificationsService.getPreferences(auth.user.userId);
     return {
       success: true,
       statusCode: 200,
@@ -240,13 +240,24 @@ export class NotificationsController {
       return auth.error!;
     }
 
-    const updated = this.notificationsService.updatePreferences(auth.user.userId, body);
-    return {
-      success: true,
-      statusCode: 200,
-      data: updated,
-      meta: this.createMeta(),
-    };
+    try {
+      const updated = await this.notificationsService.updatePreferences(auth.user.userId, body);
+      return {
+        success: true,
+        statusCode: 200,
+        data: updated,
+        meta: this.createMeta(),
+      };
+    } catch (error) {
+      const validation = error as Error & { statusCode?: number; code?: string };
+      if (validation.statusCode !== 400) throw error;
+      return {
+        success: false,
+        statusCode: 400,
+        error: { code: validation.code || 'VALIDATION_ERROR', message: validation.message },
+        meta: this.createMeta(),
+      };
+    }
   }
 
   /**
@@ -292,7 +303,7 @@ export class NotificationsController {
       return auth.error!;
     }
 
-    const result = this.notificationsService.evaluateNotificationEligibility({
+    const result = await this.notificationsService.evaluateNotificationEligibility({
       ...body,
       userId: auth.user.userId,
     });
@@ -336,6 +347,7 @@ export class NotificationsController {
         ? { entityType: 'conversation', entityId: body.conversationId }
         : undefined,
     });
+    const preferences = await this.notificationsService.getPreferences(auth.user.userId);
 
     return {
       success: true,
@@ -345,7 +357,7 @@ export class NotificationsController {
         pushPayload: this.pushDeliveryService.buildSanitizedPushPayload(
           result.notification,
           this.notificationsService.getUnreadCount(auth.user.userId),
-          this.notificationsService.getPreferences(auth.user.userId).messagePreviews
+          preferences.messagePreviews
         ),
       },
       meta: this.createMeta(),

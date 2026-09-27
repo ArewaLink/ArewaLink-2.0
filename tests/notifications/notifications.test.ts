@@ -97,13 +97,13 @@ export async function testNotificationsFoundation(): Promise<{ name: string; pas
     // =========================================================================
     // 6. NOTIFICATION PREFERENCES & IMMUTABLE SECURITY ALERTS
     // =========================================================================
-    const initialPrefs = notifService.getPreferences(user1Id);
+    const initialPrefs = await notifService.getPreferences(user1Id);
     if (!initialPrefs || initialPrefs.userId !== user1Id) {
       return { name, passed: false, error: 'Failed to get default preferences for user' };
     }
 
     // Update preferences (mute groups, mute reactions)
-    const updatedPrefs = notifService.updatePreferences(user1Id, {
+    const updatedPrefs = await notifService.updatePreferences(user1Id, {
       groups: false,
       reactions: false,
       messagePreviews: false,
@@ -237,7 +237,7 @@ export async function testNotificationsFoundation(): Promise<{ name: string; pas
     // 10. AUTOMATIC DISPATCH ON DIRECT MESSAGE & REACTION
     // =========================================================================
     // Turn message notifications back on for user2
-    notifService.updatePreferences(user2Id, { messages: true, reactions: true });
+    await notifService.updatePreferences(user2Id, { messages: true, reactions: true });
     const user2InitialUnread = notifService.getUnreadCount(user2Id);
 
     // Create 1-to-1 conversation
