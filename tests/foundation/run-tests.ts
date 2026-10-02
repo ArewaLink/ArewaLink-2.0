@@ -1,4 +1,5 @@
 import { testDesignSystemTokens } from './design-system.test.ts';
+import { closeDatabasePool } from '../../apps/api/src/modules/database/database.provider.ts';
 import { testConfigValidation } from './config-schema.test.ts';
 import { testSharedTypesAndHealth } from './shared-types.test.ts';
 import { testSemanticColorTokens } from '../design-system/semantic-tokens.test.ts';
@@ -41,6 +42,7 @@ import { testProfileIdentityFoundation } from '../profiles/profile-identity.test
 import { testNetworkingFoundation, testStep38NetworkingRecommendations } from '../networking/networking.test.ts';
 
 async function runAllTests() {
+  try {
   console.log('================================================================');
   console.log('AREWALINK 2.0 — VERIFICATION TEST SUITE RUNNER');
   console.log('================================================================\n');
@@ -108,10 +110,13 @@ async function runAllTests() {
 
   if (failedCount > 0) {
     console.error('STATUS: VERIFICATION SUITE FAILED.');
-    process.exit(1);
+    process.exitCode = 1;
   } else {
     console.log('STATUS: ALL STEP 01 THROUGH STEP 12 TESTS VERIFIED SUCCESSFULLY.');
   }
+  } finally {
+    await closeDatabasePool();
+  }
 }
 
-runAllTests();
+await runAllTests();

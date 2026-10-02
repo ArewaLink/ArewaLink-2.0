@@ -202,7 +202,7 @@ async function testNotificationIntelligence(): Promise<{ name: string; passed: b
     assert(reloadedPrefsRes?.data?.deliveryChannels?.push === false, 'push delivery channel did not persist');
     assert(reloadedPrefsRes?.data?.deliveryChannels?.email === true, 'email delivery channel did not persist');
 
-    persistencePool = new Pool(DB_CONFIG);
+    assert(persistencePool, 'Persistence pool was not initialized');
     const durablePreferencesService = new NotificationsService(
       store,
       undefined,

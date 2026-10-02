@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { closeDatabasePool } from '../../apps/api/src/modules/database/database.provider.ts';
 import { testStep53Localization } from '../localization/step53-localization-i18n.test.ts';
 import { testStep54Accessibility } from '../accessibility/step54-accessibility.test.ts';
 import { testStep55PerformanceOffline } from '../performance/step55-performance-offline.test.ts';
@@ -70,7 +71,12 @@ export async function testStep62AutomatedTestingE2eRegression(): Promise<{ name:
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = await testStep62AutomatedTestingE2eRegression();
-  console.log(result.passed ? `PASS: ${result.name}` : `FAIL: ${result.name}: ${result.error || 'Unknown error'}`);
-  if (!result.passed) process.exit(1);
+  try {
+    const result = await testStep62AutomatedTestingE2eRegression();
+    const message = result.passed ? 'PASS: ' + result.name : 'FAIL: ' + result.name + ': ' + (result.error || 'Unknown error');
+    console.log(message);
+    if (!result.passed) process.exitCode = 1;
+  } finally {
+    await closeDatabasePool();
+  }
 }

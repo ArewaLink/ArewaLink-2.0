@@ -113,10 +113,16 @@ export async function testStep50EmailSmsOtp(): Promise<{ name: string; passed: b
     const tooMany = await service.verifyOtp(otherUserId, { challengeId: limitedRequest.challenge.id, code: '000000' });
     if (tooMany.reason !== 'TOO_MANY_ATTEMPTS') throw new Error('OTP attempt limit was not enforced');
 
-    const unavailable = new CommunicationsService(store, new InMemoryCommunicationsRepository(), {
-      email: new UnavailableCommunicationProvider('email'),
-      sms: new UnavailableCommunicationProvider('sms'),
-    });
+    const unavailableAnalytics = new CapturingAnalytics();
+    const unavailable = new CommunicationsService(
+      store,
+      new InMemoryCommunicationsRepository(),
+      {
+        email: new UnavailableCommunicationProvider('email'),
+        sms: new UnavailableCommunicationProvider('sms'),
+      },
+      unavailableAnalytics,
+    );
     const unavailableResult = await unavailable.requestOtp(userId, {
       purpose: 'security_confirmation',
       channel: 'email',
@@ -125,7 +131,7 @@ export async function testStep50EmailSmsOtp(): Promise<{ name: string; passed: b
     });
     if (unavailableResult.communication.status !== 'unavailable') throw new Error('Unavailable provider was reported as successful');
 
-    const rateLimited = new CommunicationsService(store, new InMemoryCommunicationsRepository(), { email, sms });
+    const rateLimited = new CommunicationsService(store, new InMemoryCommunicationsRepository(), { email, sms }, analytics);
     for (let index = 0; index < 4; index += 1) {
       try {
         await rateLimited.requestOtp(otherUserId, { purpose: 'login_verification', channel: 'email', destination: 'admin.sadiq@arewalink.ng', idempotencyKey: `step50-rate-${index}` }, 'step50-rate-ip');
