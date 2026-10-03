@@ -9,13 +9,13 @@ This document is the canonical sequential roadmap for ArewaLink 2.0. It governs 
 - Repository: `ArewaLink/ArewaLink-2.0`
 - Branch: `main`
 - Current implementation checkpoint: `5028d178403afcec15e1c086fd59a02d6080c6a7` (C2.7 realtime recovery and state reconciliation)
-- Historical repository evidence confirms that Steps 64-70 are implemented and recorded in the repo even though the release-candidate state remains acceptance-blocked pending external review.
+- Repository history and focused verification evidence confirm implementation progression through canonical Step 70, while the release-candidate state remains subject to the explicit acceptance gates documented for Steps 68-70.
 - The Phase C realtime milestones are also reflected in repository history: C2.3, C2.4, C2.5, C2.6, and C2.7 are historical implementation checkpoints; C2.8 and later remain future work.
-- The next canonical product-development step is Step 46 only in the original numbering. The repository evidence indicates that the current non-future branch has already progressed through the Step 64-70 and C2.7 milestones, so the roadmap must reflect those completed historical checkpoints rather than treating them as planned work.
+- The canonical roadmap is synchronized with the repository: Step 45 remains IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW; Step 46 is implemented and verified; Step 47 remains the next unimplemented canonical step; Steps 48-67 are implemented and verified; Steps 68-70 remain subject to their documented acceptance/evidence gates; and Step 71 remains future work.
 
 ## Implementation History Synchronization
 
-The original verified documentation checkpoint covered Steps 01-13. Implementation continued through Step 45, and this document now reconciles that work against the corresponding Git commits and focused verification evidence. Corrective browser-boundary commits after Step 45 are infrastructure work and are not roadmap steps.
+The original verified documentation checkpoint covered Steps 01-13. Implementation subsequently progressed through Step 70, and this document reconciles that work against the corresponding Git commits and focused verification evidence. Step 47 remains unimplemented, while Steps 68-70 retain explicit acceptance/evidence gates. Corrective browser-boundary commits that are not canonical roadmap steps remain infrastructure work and do not renumber or silently alter the 71-step sequence.
 
 The repository also contains an additional technical foundation milestone, **Payments, Funding & Financial Transaction Foundation**, implemented at commit `a448156fb3bb73f92582ed6d2a967fdd77da58f6` with migration `036_payments_funding_financial_transactions.sql`. This milestone is an enabling prerequisite for future financial and billing work, especially canonical Step 51, **Payments, Billing & Revenue Reconciliation**. It is not canonical Step 42 and does not renumber or complete Steps 42-51.
 
@@ -68,33 +68,32 @@ The repository also contains an additional technical foundation milestone, **Pay
 | 43 | Advertising Engine & Sponsored Content | COMPLETED / VERIFIED | 34, 35, 42 |
 | 44 | Creator Tools & Channel / Community Growth | COMPLETED / VERIFIED | 16, 17, 19, 42, 43 |
 | 45 | Analytics, Events & Product Telemetry | IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW | 35, 42, 43, 44 |
-| 46 | Notification Intelligence & Preference Optimization | PLANNED / NOT YET IMPLEMENTED | 11, 15, 45 |
+| 46 | Notification Intelligence & Preference Optimization | COMPLETED / VERIFIED | 11, 15, 45 |
 | 47 | Search Ranking & Recommendation Intelligence | PLANNED / NOT YET IMPLEMENTED | 14, 38, 45, 46 |
-| 48 | Media Processing, Compression & CDN Delivery | PLANNED / NOT YET IMPLEMENTED | 08, 22, 39, 40 |
-| 49 | Push Notifications, FCM/APNs & Deep-Link Routing | PLANNED / NOT YET IMPLEMENTED | 11, 27, 28, 48 |
-| 50 | Email/SMS/OTP & Transactional Communications | PLANNED / NOT YET IMPLEMENTED | 03, 32, 49 |
-| 51 | Payments, Billing & Revenue Reconciliation | PLANNED / NOT YET IMPLEMENTED | 40, 41, 42 |
-| 52 | Fraud Detection & Transaction Risk Controls | PLANNED / NOT YET IMPLEMENTED | 30, 40, 51 |
-| 53 | Localization, Hausa/English & Internationalization | PLANNED / NOT YET IMPLEMENTED | 02, 28, 36 |
-| 54 | Accessibility & Inclusive UI Compliance | PLANNED / NOT YET IMPLEMENTED | 02, 28, 53 |
-| 55 | Performance, Caching & Offline-First Reliability | PLANNED / NOT YET IMPLEMENTED | 07, 15, 27, 28, 48 |
-| 56 | Observability, Logging, Metrics & Distributed Tracing | PLANNED / NOT YET IMPLEMENTED | 35, 45, 55 |
-| 57 | Database Scaling, Backups & Disaster Recovery | PLANNED / NOT YET IMPLEMENTED | 40, 51, 56 |
-| 58 | Redis, Queues, Workers & Background Job Reliability | PLANNED / NOT YET IMPLEMENTED | 15, 26, 49, 55, 56, 57 |
-| 59 | API Hardening, Versioning & Developer Contracts | PLANNED / NOT YET IMPLEMENTED | 14, 27, 35, 56, 58 |
-| 60 | Security Audit, Penetration-Test Readiness & Secrets Management | PLANNED / NOT YET IMPLEMENTED | 30, 31, 32, 33, 34, 59 |
-| 61 | Data Governance, Privacy Compliance & Retention | PLANNED / NOT YET IMPLEMENTED | 26, 30, 45, 57, 60 |
-| 62 | Automated Testing, E2E & Regression Certification | PLANNED / NOT YET IMPLEMENTED | 27, 28, 54, 59, 60, 61 |
-| 63 | CI/CD, Staging & Release Engineering | PLANNED / NOT YET IMPLEMENTED | 56, 58, 59, 62 |
+| 48 | Media Processing, Compression & CDN Delivery | COMPLETED / VERIFIED | 08, 22, 39, 40 |
+| 49 | Push Notifications, FCM/APNs & Deep-Link Routing | COMPLETED / VERIFIED | 11, 27, 28, 48 |
+| 50 | Email/SMS/OTP & Transactional Communications | COMPLETED / VERIFIED | 03, 32, 49 |
+| 51 | Payments, Billing & Revenue Reconciliation | COMPLETED / VERIFIED | 40, 41, 42 |
+| 52 | Fraud Detection & Transaction Risk Controls | COMPLETED / VERIFIED | 30, 40, 51 |
+| 53 | Localization, Hausa/English & Internationalization | COMPLETED / VERIFIED | 02, 28, 36 |
+| 54 | Accessibility & Inclusive UI Compliance | COMPLETED / VERIFIED | 02, 28, 53 |
+| 55 | Performance, Caching & Offline-First Reliability | COMPLETED / VERIFIED | 07, 15, 27, 28, 48 |
+| 56 | Observability, Logging, Metrics & Distributed Tracing | COMPLETED / VERIFIED | 35, 45, 55 |
+| 57 | Database Scaling, Backups & Disaster Recovery | COMPLETED / VERIFIED | 40, 51, 56 |
+| 58 | Redis, Queues, Workers & Background Job Reliability | COMPLETED / VERIFIED | 15, 26, 49, 55, 56, 57 |
+| 59 | API Hardening, Versioning & Developer Contracts | COMPLETED / VERIFIED | 14, 27, 35, 56, 58 |
+| 60 | Security Audit, Penetration-Test Readiness & Secrets Management | COMPLETED / VERIFIED | 30, 31, 32, 33, 34, 59 |
+| 61 | Data Governance, Privacy Compliance & Retention | COMPLETED / VERIFIED | 26, 30, 45, 57, 60 |
+| 62 | Automated Testing, E2E & Regression Certification | COMPLETED / VERIFIED | 27, 28, 54, 59, 60, 61 |
+| 63 | CI/CD, Staging & Release Engineering | COMPLETED / VERIFIED | 56, 58, 59, 62 |
 | 64 | Infrastructure as Code, Production Environment & Deployment | COMPLETED / VERIFIED | 57, 58, 63 |
 | 65 | Monitoring, Alerts, Incident Response & Operational Runbooks | COMPLETED / VERIFIED | 56, 57, 63, 64 |
 | 66 | Production Launch, Store Readiness & Release Certification | COMPLETED / VERIFIED | 49, 54, 62, 64, 65 |
 | 67 | Post-Launch Stabilization, QA Sign-Off & Production Gate | COMPLETED / VERIFIED | 65, 66 |
-| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | COMPLETED / VERIFIED | 57, 64, 65, 67 |
+| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | IMPLEMENTED / ACCEPTANCE EVIDENCE REQUIRED | 57, 64, 65, 67 |
 | 69 | Security, Privacy, Performance & Production Acceptance Review | COMPLETED / VERIFIED (ACCEPTANCE_BLOCKED_PENDING_EVIDENCE) | 54, 55, 60, 61, 67, 68 |
 | 70 | Full-System Integration, Cross-Platform Certification & Release Candidate | COMPLETED / IMPLEMENTATION PRESENT (ACCEPTANCE_BLOCKED) | 62, 66, 69 |
 | 71 | Final Production Launch, Handover, Documentation & Roadmap Completion | PLANNED / NOT YET IMPLEMENTED | 65, 67, 68, 69, 70 |
-
 ## Governance Rules
 
 1. Treat this 71-step sequence as canonical.
@@ -131,4 +130,4 @@ Production readiness requires executable evidence for the target environment. Lo
 
 ## Current Authorization
 
-Only canonical Step 46, **Notification Intelligence & Preference Optimization**, may be considered for future product implementation at this checkpoint. It is not started. Steps 47-71 remain planned and unauthorized until their preceding steps are reviewed and the next step is explicitly authorized.
+The canonical roadmap is synchronized with the repository implementation state. Step 47, **Search Ranking & Recommendation Intelligence**, is the next canonical step that remains unimplemented. Steps 46 and 48-67 have implementation and verification evidence recorded in the repository. Steps 68-70 are implemented but remain subject to their explicitly documented acceptance/evidence gates. Step 71 remains planned until its preceding acceptance gates are satisfied and the next implementation phase is explicitly authorized.
