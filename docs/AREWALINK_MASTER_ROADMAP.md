@@ -11,11 +11,11 @@ This document is the canonical sequential roadmap for ArewaLink 2.0. It governs 
 - Current implementation checkpoint: `5028d178403afcec15e1c086fd59a02d6080c6a7` (C2.7 realtime recovery and state reconciliation)
 - Repository history and focused verification evidence confirm implementation progression through canonical Step 70, while the release-candidate state remains subject to the explicit acceptance gates documented for Steps 68-70.
 - The Phase C realtime milestones are also reflected in repository history: C2.3, C2.4, C2.5, C2.6, and C2.7 are historical implementation checkpoints; C2.8 and later remain future work.
-- The canonical roadmap is synchronized with the repository: Step 45 remains IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW; Step 46 is implemented and verified; Step 47 remains the next unimplemented canonical step; Steps 48-67 are implemented and verified; Steps 68-70 remain subject to their documented acceptance/evidence gates; and Step 71 remains future work.
+- The canonical roadmap is synchronized with the repository: Step 45 remains IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW, with PostgreSQL integration verification blocked by the local test-environment boundary; Steps 46-67 are implemented and verified; Steps 68-70 remain subject to their documented acceptance/evidence gates; and Step 71 remains future work.
 
 ## Implementation History Synchronization
 
-The original verified documentation checkpoint covered Steps 01-13. Implementation subsequently progressed through Step 70, and this document reconciles that work against the corresponding Git commits and focused verification evidence. Step 47 remains unimplemented, while Steps 68-70 retain explicit acceptance/evidence gates. Corrective browser-boundary commits that are not canonical roadmap steps remain infrastructure work and do not renumber or silently alter the 71-step sequence.
+The original verified documentation checkpoint covered Steps 01-13. Implementation subsequently progressed through Step 70, and this document reconciles that work against the corresponding Git commits and focused verification evidence. Step 47 is implemented and verified; Steps 68-70 retain explicit acceptance/evidence gates. Corrective browser-boundary commits that are not canonical roadmap steps remain infrastructure work and do not renumber or silently alter the 71-step sequence.
 
 The repository also contains an additional technical foundation milestone, **Payments, Funding & Financial Transaction Foundation**, implemented at commit `a448156fb3bb73f92582ed6d2a967fdd77da58f6` with migration `036_payments_funding_financial_transactions.sql`. This milestone is an enabling prerequisite for future financial and billing work, especially canonical Step 51, **Payments, Billing & Revenue Reconciliation**. It is not canonical Step 42 and does not renumber or complete Steps 42-51.
 
@@ -69,7 +69,7 @@ The repository also contains an additional technical foundation milestone, **Pay
 | 44 | Creator Tools & Channel / Community Growth | COMPLETED / VERIFIED | 16, 17, 19, 42, 43 |
 | 45 | Analytics, Events & Product Telemetry | IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW | 35, 42, 43, 44 |
 | 46 | Notification Intelligence & Preference Optimization | COMPLETED / VERIFIED | 11, 15, 45 |
-| 47 | Search Ranking & Recommendation Intelligence | PLANNED / NOT YET IMPLEMENTED | 14, 38, 45, 46 |
+| 47 | Search Ranking & Recommendation Intelligence | COMPLETED / VERIFIED | 14, 38, 45, 46 |
 | 48 | Media Processing, Compression & CDN Delivery | COMPLETED / VERIFIED | 08, 22, 39, 40 |
 | 49 | Push Notifications, FCM/APNs & Deep-Link Routing | COMPLETED / VERIFIED | 11, 27, 28, 48 |
 | 50 | Email/SMS/OTP & Transactional Communications | COMPLETED / VERIFIED | 03, 32, 49 |
@@ -94,6 +94,19 @@ The repository also contains an additional technical foundation milestone, **Pay
 | 69 | Security, Privacy, Performance & Production Acceptance Review | COMPLETED / VERIFIED (ACCEPTANCE_BLOCKED_PENDING_EVIDENCE) | 54, 55, 60, 61, 67, 68 |
 | 70 | Full-System Integration, Cross-Platform Certification & Release Candidate | COMPLETED / IMPLEMENTATION PRESENT (ACCEPTANCE_BLOCKED) | 62, 66, 69 |
 | 71 | Final Production Launch, Handover, Documentation & Roadmap Completion | PLANNED / NOT YET IMPLEMENTED | 65, 67, 68, 69, 70 |
+
+## Step 45 Verification Evidence
+
+**Status: IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW.** The analytics implementation is present and includes event persistence, ingestion, querying, summaries, privacy/sensitive-property validation, and idempotency. Relevant artifacts are `apps/api/src/modules/analytics/analytics.service.ts`, `apps/api/src/modules/analytics/analytics.repository.ts`, `apps/api/src/modules/analytics/analytics.controller.ts`, `apps/api/src/modules/analytics/analytics.module.ts`, `packages/shared-types/src/analytics.ts`, `database/migrations/041_analytics_events_and_product_telemetry.sql`, `database/migrations/050_analytics_scoped_idempotency.sql`, and `tests/analytics/analytics.test.ts`.
+
+Static TypeScript verification passed. Inspection of the focused PostgreSQL integration test confirms coverage for ingestion validation, privacy rejection, isolation, idempotency and retries/conflicts, concurrent deduplication, querying and summaries, persistence, and anonymization. The test was **not** run against the persistent `arewalink_v2_db`, because it performs database writes and deletes. Verification evidence remains blocked by the local PostgreSQL test-environment boundary; no persistent-database integration test was run.
+
+The configured `arewalink_app` role can connect to the persistent database and has the inspected schema/table privileges, but it does not have the PostgreSQL `CREATEDB` role attribute required to provision a separate disposable database. No authorized PostgreSQL `postgres` administrator credential was available, and the available password did not authenticate as `postgres`. A rollback wrapper is not a safe substitute: the test uses ordinary pool queries, closes and reopens the pool, and does not keep its operations within one transaction. No database mutation was performed during this verification investigation, and existing working-tree changes were left untouched. Implementation is present; Step 45 verification is not yet established.
+
+## Step 47 Verification Evidence
+
+Search ranking and recommendation implementation is present. Migration `043_search_ranking_and_recommendation_intelligence.sql` was applied successfully; PostgreSQL schema verification confirmed `search_events`, `recommendation_events`, all four required indexes, their foreign keys, and unique idempotency constraints. A transaction-scoped PostgreSQL telemetry smoke test inserted and read back both event types, then verified rollback and confirmed both smoke-test keys had zero rows on a separate connection. `tests/search/search-ranking-recommendation.test.ts` and `tests/search/search.integration.test.ts` passed, TypeScript compilation passed, and CI passed. The pre-migration PostgreSQL custom-format backup `arewalink_v2_db_pre-migration-043_20261003.dump` was created before migration 043 was applied.
+
 ## Governance Rules
 
 1. Treat this 71-step sequence as canonical.
@@ -130,4 +143,4 @@ Production readiness requires executable evidence for the target environment. Lo
 
 ## Current Authorization
 
-The canonical roadmap is synchronized with the repository implementation state. Step 47, **Search Ranking & Recommendation Intelligence**, is the next canonical step that remains unimplemented. Steps 46 and 48-67 have implementation and verification evidence recorded in the repository. Steps 68-70 are implemented but remain subject to their explicitly documented acceptance/evidence gates. Step 71 remains planned until its preceding acceptance gates are satisfied and the next implementation phase is explicitly authorized.
+The canonical roadmap is synchronized with the repository implementation state. Steps 46-67 have implementation and verification evidence recorded in the repository. Steps 68-70 are implemented but remain subject to their explicitly documented acceptance/evidence gates. Step 71 remains planned until its preceding acceptance gates are satisfied and the next implementation phase is explicitly authorized.
