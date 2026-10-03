@@ -2,12 +2,14 @@ import { AuthStore } from '../auth/auth.store.ts';
 import { GlobalSearchQuery, GlobalSearchResponse, RecommendationCandidate, RecommendationRequest, RecommendationResponse, SearchExplanation } from '../../../../../packages/shared-types/src/index.ts';
 import { InMemorySearchRepository, SearchRepository } from './search.repository.ts';
 import { PostgresSearchRepository } from './postgres-search.repository.ts';
+import { buildRecommendationEventIdempotencyKey, buildSearchEventIdempotencyKey, InMemorySearchIntelligenceRepository, PostgresSearchIntelligenceRepository, SearchIntelligenceRepository } from './search-intelligence.repository.ts';
 
 export class SearchService {
     private repository: SearchRepository;
+    private readonly intelligenceRepository: SearchIntelligenceRepository;
     private readonly store: AuthStore;
 
-    constructor(repositoryOrStore?: SearchRepository | AuthStore) {
+    constructor(repositoryOrStore?: SearchRepository | AuthStore, intelligenceRepository?: SearchIntelligenceRepository) {
         this.store = repositoryOrStore instanceof AuthStore ? repositoryOrStore : AuthStore.getInstance();
 
         if (repositoryOrStore instanceof AuthStore) {
@@ -19,12 +21,22 @@ export class SearchService {
         } else {
             this.repository = new InMemorySearchRepository(this.store);
         }
+
+        this.intelligenceRepository = intelligenceRepository ?? this.defaultIntelligenceRepository();
+    }
+
+    private defaultIntelligenceRepository(): SearchIntelligenceRepository {
+        if (process.env.SEARCH_REPOSITORY === 'postgres' || this.repository instanceof PostgresSearchRepository) {
+            return new PostgresSearchIntelligenceRepository();
+        }
+        return new InMemorySearchIntelligenceRepository();
     }
 
     public async search(callerId: string, query: GlobalSearchQuery):
         Promise<{ success: true; data: GlobalSearchResponse } | { success: false; error: string; statusCode: number }> {
         try {
             const result = await this.repository.search(callerId, query);
+            await this.recordSearchTelemetry(callerId, query, result);
             return { success: true, data: result };
         } catch (error: any) {
             return { success: false, error: error?.message || 'Search failed', statusCode: error?.statusCode || 400 };
@@ -68,6 +80,9 @@ export class SearchService {
             });
 
             const page = candidates.slice(offset, offset + limit);
+            this.recordRecommendationTelemetry(callerId, request, normalizedQuery, page, offset, limit, candidates.length).catch((error: any) => {
+                console.warn('Recommendation telemetry persistence failed', error instanceof Error ? error.message : String(error));
+            });
 
             return {
                 success: true,
@@ -81,6 +96,89 @@ export class SearchService {
             };
         } catch (error: any) {
             return { success: false, error: error?.message || 'Recommendation generation failed', statusCode: error?.statusCode || 500 };
+        }
+    }
+
+    private async recordSearchTelemetry(callerId: string, query: GlobalSearchQuery, result: GlobalSearchResponse): Promise<void> {
+        const normalizedQuery = this.normalizeQuery(query.query);
+        const scope = query.scope || 'all';
+        const event = {
+            userId: callerId,
+            eventName: 'search.performed',
+            queryText: normalizedQuery || null,
+            scope,
+            resultCount: result.results.length,
+            metadata: {
+                limit: query.limit ?? result.limit,
+                offset: query.offset ?? result.offset,
+                requestedScope: query.scope ?? null,
+                resolvedScope: scope,
+            },
+            idempotencyKey: buildSearchEventIdempotencyKey({
+                callerId,
+                normalizedQuery,
+                scope,
+                offset: query.offset ?? result.offset,
+                limit: query.limit ?? result.limit,
+            }),
+        };
+
+        try {
+            if (this.intelligenceRepository instanceof InMemorySearchIntelligenceRepository) {
+                this.intelligenceRepository.recordSearchEventSync(event);
+                return;
+            }
+            await this.intelligenceRepository.recordSearchEvent(event);
+        } catch (error: any) {
+            console.warn('Search telemetry persistence failed', error instanceof Error ? error.message : String(error));
+        }
+    }
+
+    private async recordRecommendationTelemetry(
+        callerId: string,
+        request: RecommendationRequest,
+        normalizedQuery: string,
+        page: RecommendationCandidate[],
+        offset: number,
+        limit: number,
+        total: number
+    ): Promise<void> {
+        const recommendationType = request.type || 'people';
+        for (const candidate of page) {
+            const event = {
+                userId: callerId,
+                recommendationType,
+                entityType: candidate.entityType,
+                entityId: candidate.id,
+                score: candidate.score,
+                explanation: candidate.explanation,
+                metadata: {
+                    query: normalizedQuery,
+                    limit,
+                    offset,
+                    total,
+                    type: recommendationType,
+                },
+                idempotencyKey: buildRecommendationEventIdempotencyKey({
+                    callerId,
+                    recommendationType,
+                    normalizedQuery,
+                    offset,
+                    limit,
+                    entityType: candidate.entityType,
+                    entityId: candidate.id,
+                }),
+            };
+
+            try {
+                if (this.intelligenceRepository instanceof InMemorySearchIntelligenceRepository) {
+                    this.intelligenceRepository.recordRecommendationEventSync(event);
+                    continue;
+                }
+                await this.intelligenceRepository.recordRecommendationEvent(event);
+            } catch (error: any) {
+                console.warn('Recommendation telemetry persistence failed', error instanceof Error ? error.message : String(error));
+            }
         }
     }
 

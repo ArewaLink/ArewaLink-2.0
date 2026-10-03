@@ -1,5 +1,6 @@
 import { AuthStore } from '../../apps/api/src/modules/auth/auth.store.ts';
 import { SearchController } from '../../apps/api/src/modules/search/search.controller.ts';
+import { InMemorySearchIntelligenceRepository } from '../../apps/api/src/modules/search/search-intelligence.repository.ts';
 import { SearchService } from '../../apps/api/src/modules/search/search.service.ts';
 
 export async function testStep47SearchRankingAndRecommendationIntelligence(): Promise<{ name: string; passed: boolean; error?: string }> {
@@ -9,8 +10,9 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     const store = AuthStore.getInstance();
     store.resetForTesting();
 
-    const service = new SearchService(store);
+    const service = new SearchService(store, new InMemorySearchIntelligenceRepository());
     const controller = new SearchController(service);
+    const telemetry = (service as any).intelligenceRepository as InMemorySearchIntelligenceRepository;
 
     const ownerId = 'a1111111-1111-4111-8111-111111111111';
     const memberId = 'a2222222-2222-4222-8222-222222222222';
@@ -19,6 +21,23 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     const normalizedSearch = await service.search(memberId, { query: '  AMINA  ', scope: 'users', limit: 5, offset: 0 });
     if (!normalizedSearch.success || normalizedSearch.data?.results.length === 0) {
       throw new Error('Search query normalization should yield user results');
+    }
+
+    const searchEvents = telemetry.listSearchEvents();
+    if (searchEvents.length !== 1) {
+      throw new Error('A successful search produces exactly one search event');
+    }
+    const searchEvent = searchEvents[0];
+    if (searchEvent.eventName !== 'search.performed' || searchEvent.userId !== memberId || searchEvent.queryText !== 'amina' || searchEvent.scope !== 'users' || searchEvent.resultCount !== normalizedSearch.data.results.length) {
+      throw new Error('Search telemetry payload should reflect the normalized search request and returned results');
+    }
+
+    const repeatSearch = await service.search(memberId, { query: '  AMINA  ', scope: 'users', limit: 5, offset: 0 });
+    if (!repeatSearch.success) {
+      throw new Error('The same search request should succeed deterministically');
+    }
+    if (telemetry.listSearchEvents().length !== 1) {
+      throw new Error('Repeating the identical search should not create a duplicate logical event');
     }
 
     const exactMatchResults = await service.search(memberId, { query: 'amina_yusuf', scope: 'users', limit: 10, offset: 0 });
@@ -43,10 +62,24 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     if (invalidStatusCode !== 400) {
       throw new Error('Search should reject short/invalid queries');
     }
+    if (telemetry.listSearchEvents().length !== 2) {
+      throw new Error('Invalid search queries should not create telemetry events');
+    }
 
     const recommendationResponse = service.getRecommendations(memberId, { type: 'people', limit: 5, offset: 0 });
     if (!recommendationResponse.success || recommendationResponse.data?.results.length === 0) {
       throw new Error('Recommendation generation should return discoverable candidates');
+    }
+
+    const recommendationEvents = telemetry.listRecommendationEvents();
+    if (recommendationEvents.length !== recommendationResponse.data.results.length) {
+      throw new Error('A successful recommendation request produces one event per returned recommendation');
+    }
+    for (const candidate of recommendationResponse.data.results) {
+      const candidateEvent = recommendationEvents.find((event) => event.entityType === candidate.entityType && event.entityId === candidate.id && event.score === candidate.score && event.recommendationType === 'people');
+      if (!candidateEvent || candidateEvent.explanation.length === 0) {
+        throw new Error('Recommendation event fields should match the returned recommendation candidate');
+      }
     }
 
     const recommendationRanking = service.getRecommendations(memberId, { type: 'people', limit: 5, offset: 0 });
@@ -55,6 +88,17 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     }
     if (recommendationResponse.data?.results[0].score < recommendationResponse.data?.results[1]?.score) {
       throw new Error('Recommendation ordering should place higher-score candidates first');
+    }
+    if (telemetry.listRecommendationEvents().length !== recommendationResponse.data.results.length) {
+      throw new Error('Repeating the identical recommendation request should not create duplicate logical events');
+    }
+
+    const invalidRecommendation = service.getRecommendations(memberId, { type: 'not-real' as any, limit: 5, offset: 0 });
+    if (invalidRecommendation.success) {
+      throw new Error('Recommendation request should reject unsupported types');
+    }
+    if (telemetry.listRecommendationEvents().length !== recommendationResponse.data.results.length) {
+      throw new Error('Invalid recommendation requests should not create telemetry events');
     }
 
     const unauthenticatedSearch = await controller.search(undefined, 'amina');
@@ -68,12 +112,13 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     }
 
     const emptyQuery = await service.search(memberId, { query: '', scope: 'users', limit: 5, offset: 0 });
-    if (emptyQuery.success) {
+    if (emptyQuery.success || emptyQuery.statusCode !== 400) {
       throw new Error('Empty search query should be rejected');
     }
-    const emptyStatusCode = 'statusCode' in emptyQuery ? emptyQuery.statusCode : undefined;
-    if (emptyStatusCode !== 400) {
-      throw new Error('Empty search query should be rejected');
+
+    const emptyQueryCount = telemetry.listSearchEvents().length;
+    if (emptyQueryCount !== 2) {
+      throw new Error('Empty search queries should not create telemetry events');
     }
 
     return { name, passed: true };
