@@ -112,7 +112,8 @@ export async function testStep47SearchRankingAndRecommendationIntelligence(): Pr
     }
 
     const emptyQuery = await service.search(memberId, { query: '', scope: 'users', limit: 5, offset: 0 });
-    if (emptyQuery.success || emptyQuery.statusCode !== 400) {
+    const emptyStatusCode = 'statusCode' in emptyQuery ? emptyQuery.statusCode : undefined;
+    if (emptyQuery.success || emptyStatusCode !== 400) {
       throw new Error('Empty search query should be rejected');
     }
 
