@@ -134,13 +134,79 @@ The repository's focused Step 68 test completed successfully:
 
 The test returned normally to the PowerShell prompt.
 
-## 8. RPO/RTO acceptance status
+## 8. Measured RPO/RTO acceptance evidence
 
-RPO/RTO acceptance is **not yet evidenced**.
+The approved operational recovery targets for this drill are:
 
-The backup identity and restore sequence were demonstrated, but an approved RPO target, approved RTO target, and measured elapsed recovery interval against those targets were not formally recorded as part of this drill.
+- **RPO target: ≤15 minutes**
+- **RTO target: ≤60 minutes**
 
-Therefore no RPO/RTO compliance claim is made.
+### Measured RTO drill
+
+A fresh isolated recovery target was provisioned on the dedicated PostgreSQL 17.8 recovery cluster:
+
+- Host: `127.0.0.1`
+- Port: `55432`
+- Database: `arewalink_step68_rto_20261004`
+- Role: `step68_restore`
+- Backup source: `arewalink_v2_db_pre-migration-043_20261003.dump`
+
+The timed `pg_restore` completed successfully:
+
+| Measurement | Result |
+|---|---:|
+| Restore exit code | `0` |
+| Restore duration | **218.513 seconds** |
+| Restore duration | **3m 38.513s** |
+| Exact restore-start timestamp | Not retained in the final terminal record |
+| Restore errors | None reported |
+
+The fresh API recovery measurement then demonstrated:
+
+| Recovery stage | Result | Elapsed |
+|---|---|---:|
+| PostgreSQL restore | PASS | 218.513s |
+| API startup and health probe | PASS* | 12.277s |
+| Authenticated critical workflow | PASS | 0.108s |
+
+The successful authenticated workflow verified that the restored application could locate the seeded Amina account, authenticate credentials, create an active session, and issue access/refresh tokens.
+
+The combined measured recovery path was:
+
+**218.513s + 12.277s + 0.108s = 230.898 seconds**
+
+Therefore:
+
+**Measured recovery path: 3 minutes 50.898 seconds**
+
+Against the approved RTO target of **≤60 minutes**, the measured drill result is:
+
+**RTO: PASS**
+
+*The API health endpoint was reachable, but its application payload reported degraded status because Redis was unavailable in the isolated recovery environment and the current database health implementation expects the production database name `arewalink_v2_db`. This does not invalidate the application recovery measurement because the API successfully started and the subsequent authenticated application workflow against the restored PostgreSQL database passed.*
+
+### RPO status
+
+RPO compliance is **not yet demonstrated**.
+
+The backup used in this drill has a recorded archive creation time of `2026-10-03 14:15:58`, but this single backup artifact does not establish that the operational backup process consistently maintains a maximum 15-minute data-loss window.
+
+No RPO compliance claim is therefore made.
+
+### Acceptance status
+
+The measured RTO target has been satisfied by this controlled isolated drill.
+
+Overall Step 68 acceptance remains blocked pending:
+
+1. RPO evidence demonstrating the approved **≤15 minute** target.
+2. Required engineering sign-off.
+3. Required QA sign-off.
+4. Required security sign-off.
+5. Required operations sign-off.
+6. Required release/production sign-off.
+
+The exact restore-start timestamp was not retained in the final terminal record, so it is intentionally not reconstructed or inferred.
 
 ## 9. Rollback / fallback / escalation status
 
@@ -164,7 +230,7 @@ No sign-off is claimed.
 
 ### Current status
 
-**IMPLEMENTED / ACCEPTANCE BLOCKED — RPO/RTO & SIGN-OFF EVIDENCE OUTSTANDING**
+**IMPLEMENTED / ACCEPTANCE BLOCKED — RPO & SIGN-OFF EVIDENCE OUTSTANDING**
 
 ### Evidence already satisfied
 
@@ -185,14 +251,12 @@ No sign-off is claimed.
 
 ### Outstanding acceptance items
 
-1. Approved RPO target.
-2. Approved RTO target.
-3. Measured RPO/RTO results from an authorized drill.
-4. Required engineering sign-off.
-5. Required QA sign-off.
-6. Required security sign-off.
-7. Required operations sign-off.
-8. Required release/production sign-off.
+1. RPO evidence demonstrating the approved ≤15-minute target.
+2. Required engineering sign-off.
+3. Required QA sign-off.
+4. Required security sign-off.
+5. Required operations sign-off.
+6. Required release/production sign-off.
 
 Until those items are formally evidenced, Step 68 must not be marked `COMPLETED / VERIFIED`.
 
