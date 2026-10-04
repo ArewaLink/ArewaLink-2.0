@@ -11,11 +11,11 @@ This document is the canonical sequential roadmap for ArewaLink 2.0. It governs 
 - Current implementation checkpoint: `5028d178403afcec15e1c086fd59a02d6080c6a7` (C2.7 realtime recovery and state reconciliation)
 - Repository history and focused verification evidence confirm implementation progression through canonical Step 70, while the release-candidate state remains subject to the explicit acceptance gates documented for Steps 68-70.
 - The Phase C realtime milestones are also reflected in repository history: C2.3, C2.4, C2.5, C2.6, and C2.7 are historical implementation checkpoints; C2.8 and later remain future work.
-- The canonical roadmap is synchronized with the repository: Step 45 remains IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW, with PostgreSQL integration verification blocked by the local test-environment boundary; Steps 46-67 are implemented and verified; Steps 68-70 remain subject to their documented acceptance/evidence gates; and Step 71 remains future work.
+- The canonical roadmap is synchronized with the repository: Step 45 remains IMPLEMENTED / VERIFICATION EVIDENCE NEEDS REVIEW, with PostgreSQL integration verification blocked by the local test-environment boundary; Steps 46-67 are implemented and verified; Step 68 is implemented with restore/recovery evidence captured, but remains acceptance-blocked pending RPO/RTO and required sign-off evidence; Steps 69-70 remain subject to their documented acceptance/evidence gates; and Step 71 remains future work.
 
 ## Implementation History Synchronization
 
-The original verified documentation checkpoint covered Steps 01-13. Implementation subsequently progressed through Step 70, and this document reconciles that work against the corresponding Git commits and focused verification evidence. Step 47 is implemented and verified; Steps 68-70 retain explicit acceptance/evidence gates. Corrective browser-boundary commits that are not canonical roadmap steps remain infrastructure work and do not renumber or silently alter the 71-step sequence.
+The original verified documentation checkpoint covered Steps 01-13. Implementation subsequently progressed through Step 70, and this document reconciles that work against the corresponding Git commits and focused verification evidence. Step 47 is implemented and verified; Step 68 has documented restore/recovery evidence but retains an explicit RPO/RTO and sign-off acceptance gate; Steps 69-70 retain their explicit acceptance/evidence gates. Corrective browser-boundary commits that are not canonical roadmap steps remain infrastructure work and do not renumber or silently alter the 71-step sequence.
 
 The repository also contains an additional technical foundation milestone, **Payments, Funding & Financial Transaction Foundation**, implemented at commit `a448156fb3bb73f92582ed6d2a967fdd77da58f6` with migration `036_payments_funding_financial_transactions.sql`. This milestone is an enabling prerequisite for future financial and billing work, especially canonical Step 51, **Payments, Billing & Revenue Reconciliation**. It is not canonical Step 42 and does not renumber or complete Steps 42-51.
 
@@ -90,7 +90,7 @@ The repository also contains an additional technical foundation milestone, **Pay
 | 65 | Monitoring, Alerts, Incident Response & Operational Runbooks | COMPLETED / VERIFIED | 56, 57, 63, 64 |
 | 66 | Production Launch, Store Readiness & Release Certification | COMPLETED / VERIFIED | 49, 54, 62, 64, 65 |
 | 67 | Post-Launch Stabilization, QA Sign-Off & Production Gate | COMPLETED / VERIFIED | 65, 66 |
-| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | IMPLEMENTED / ACCEPTANCE EVIDENCE REQUIRED | 57, 64, 65, 67 |
+| 68 | Backup Restore Drills, Business Continuity & Recovery Verification | IMPLEMENTED / ACCEPTANCE BLOCKED — RPO/RTO & SIGN-OFF EVIDENCE OUTSTANDING | 57, 64, 65, 67 |
 | 69 | Security, Privacy, Performance & Production Acceptance Review | COMPLETED / VERIFIED (ACCEPTANCE_BLOCKED_PENDING_EVIDENCE) | 54, 55, 60, 61, 67, 68 |
 | 70 | Full-System Integration, Cross-Platform Certification & Release Candidate | COMPLETED / IMPLEMENTATION PRESENT (ACCEPTANCE_BLOCKED) | 62, 66, 69 |
 | 71 | Final Production Launch, Handover, Documentation & Roadmap Completion | PLANNED / NOT YET IMPLEMENTED | 65, 67, 68, 69, 70 |
@@ -143,4 +143,4 @@ Production readiness requires executable evidence for the target environment. Lo
 
 ## Current Authorization
 
-The canonical roadmap is synchronized with the repository implementation state. Steps 46-67 have implementation and verification evidence recorded in the repository. Steps 68-70 are implemented but remain subject to their explicitly documented acceptance/evidence gates. Step 71 remains planned until its preceding acceptance gates are satisfied and the next implementation phase is explicitly authorized.
+The canonical roadmap is synchronized with the repository implementation state. Steps 46-67 have implementation and verification evidence recorded in the repository. Step 68 is implemented with documented backup/restore and recovery evidence but remains acceptance-blocked pending RPO/RTO and required sign-offs; Steps 69-70 remain subject to their explicitly documented acceptance/evidence gates. Step 71 remains planned until its preceding acceptance gates are satisfied and the next implementation phase is explicitly authorized.
