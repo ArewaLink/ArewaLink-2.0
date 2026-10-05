@@ -101,6 +101,70 @@
     "currentAssessment": "RTO target demonstrated by controlled isolated drill; RPO target not yet demonstrated because production backup freshness and continuous WAL/PITR evidence are not established.",
     "achievementClaimed": false
   },
+  "recoveryPointEvidence": {
+    "contractVersion": "rpo-02.v1",
+    "objective": "Define the provider-neutral operational evidence required to determine whether the latest verified recovery point satisfies the approved 15-minute RPO.",
+    "authoritativeDatabase": "arewalink_v2_db",
+    "approvedRpoSeconds": 900,
+    "recoveryPointTypes": ["FULL", "INCREMENTAL", "WAL_PITR"],
+    "requiredEvidence": [
+      "source database identity",
+      "recovery point type",
+      "recovery point timestamp",
+      "evidence captured timestamp",
+      "backup or WAL reference",
+      "completion status",
+      "integrity verification",
+      "retention validity",
+      "operational usability",
+      "evidence source"
+    ],
+    "timestampRules": {
+      "recoveryPointTimestamp": "Must identify the latest point in authoritative PostgreSQL state that can actually be recovered.",
+      "evidenceCapturedAt": "Must identify when the recovery-point evidence was collected or verified.",
+      "futureRecoveryPointProhibited": true,
+      "missingTimestampBlocksCompliance": true
+    },
+    "integrityRules": {
+      "requiredState": "VERIFIED",
+      "checksumOrEquivalentRequired": true,
+      "failedOrInvalidEvidenceBlocksCompliance": true
+    },
+    "freshnessCalculation": {
+      "formula": "evidenceCapturedAt - recoveryPointTimestamp",
+      "target": "less than or equal to 15 minutes",
+      "compliantWhenSeconds": "less than or equal to 900",
+      "breachWhenSeconds": "greater than 900",
+      "negativeAge": "INVALID",
+      "unknownAge": "NOT_DEMONSTRATED"
+    },
+    "continuityRequirements": {
+      "baseBackup": "A valid base backup establishes a recoverable baseline but does not by itself prove a 15-minute RPO.",
+      "walPitr": "Continuous WAL/PITR evidence is required when the recovery-point mechanism depends on changes after the latest base backup.",
+      "operationalMechanismRequired": true,
+      "providerNeutral": true
+    },
+    "decisionStates": {
+      "COMPLIANT": "Valid timestamped evidence identifies an operationally usable verified recovery point whose measured age is less than or equal to 15 minutes and whose required continuity evidence is present.",
+      "BREACH": "Valid operational evidence exists, but the measured recovery-point age is greater than 15 minutes.",
+      "NOT_DEMONSTRATED": "Required operational recovery-point evidence is missing, incomplete, unverifiable, stale without a valid measured recovery point, or otherwise insufficient to establish compliance.",
+      "INVALID": "Evidence contains invalid timestamps, failed integrity, contradictory identity, or another condition that makes the recovery point unusable."
+    },
+    "currentEvidenceState": {
+      "evidenceAvailable": false,
+      "rpoComplianceState": "NOT_DEMONSTRATED",
+      "rpoAchievementClaimed": false,
+      "reason": "No production backup-freshness or continuous WAL/PITR evidence has been established."
+    },
+    "breachHandling": [
+      "record the measured recovery-point age",
+      "record the affected recovery mechanism",
+      "raise an operational recovery-objective alert or incident according to Step 65",
+      "preserve timestamped evidence",
+      "do not mark the RPO compliant until a valid recovery point is demonstrated"
+    ],
+    "evidenceSeparation": "Policy defines the target; the operational mechanism produces recovery points; timestamped evidence measures freshness; the compliance decision is derived from verified evidence. None of these records may be substituted for another."
+  },
   "incidentIntegration": {
     "reference": "Step 65 observability and operations contract",
     "lifecycle": ["detection", "triage", "escalation", "containment", "rollback", "recovery", "verification", "closure", "post-incident review"],

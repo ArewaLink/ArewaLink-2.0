@@ -37,6 +37,103 @@ export function testStep68BackupRestoreContinuity(): { name: string; passed: boo
       if (!contract.evidenceRequirements.includes(evidence)) throw new Error(`Missing evidence requirement: ${evidence}`);
     }
     if (contract.rpoRtoPolicy.rpoTarget !== 'less than or equal to 15 minutes' || contract.rpoRtoPolicy.rtoTarget !== 'less than or equal to 60 minutes' || contract.rpoRtoPolicy.rpoAchievementClaimed !== false || contract.rpoRtoPolicy.rtoAchievementClaimed !== true || contract.rpoRtoPolicy.achievementClaimed !== false) throw new Error('RPO/RTO policy does not match the approved targets or evidence state');
+    const recoveryPointEvidence = contract.recoveryPointEvidence;
+    if (!recoveryPointEvidence || recoveryPointEvidence.contractVersion !== 'rpo-02.v1') {
+      throw new Error('Missing RPO-02 recovery-point evidence contract');
+    }
+    if (recoveryPointEvidence.authoritativeDatabase !== 'arewalink_v2_db') {
+      throw new Error('RPO-02 authoritative database mismatch');
+    }
+    if (recoveryPointEvidence.approvedRpoSeconds !== 900) {
+      throw new Error('RPO-02 approved RPO must be 900 seconds');
+    }
+
+    for (const recoveryPointType of ['FULL', 'INCREMENTAL', 'WAL_PITR']) {
+      if (!recoveryPointEvidence.recoveryPointTypes.includes(recoveryPointType)) {
+        throw new Error(`Missing RPO-02 recovery point type: ${recoveryPointType}`);
+      }
+    }
+
+    for (const evidence of [
+      'source database identity',
+      'recovery point type',
+      'recovery point timestamp',
+      'evidence captured timestamp',
+      'backup or WAL reference',
+      'completion status',
+      'integrity verification',
+      'retention validity',
+      'operational usability',
+      'evidence source',
+    ]) {
+      if (!recoveryPointEvidence.requiredEvidence.includes(evidence)) {
+        throw new Error(`Missing RPO-02 evidence requirement: ${evidence}`);
+      }
+    }
+
+    if (
+      recoveryPointEvidence.timestampRules.futureRecoveryPointProhibited !== true ||
+      recoveryPointEvidence.timestampRules.missingTimestampBlocksCompliance !== true
+    ) {
+      throw new Error('RPO-02 timestamp safety rules are incomplete');
+    }
+
+    if (
+      recoveryPointEvidence.integrityRules.requiredState !== 'VERIFIED' ||
+      recoveryPointEvidence.integrityRules.checksumOrEquivalentRequired !== true ||
+      recoveryPointEvidence.integrityRules.failedOrInvalidEvidenceBlocksCompliance !== true
+    ) {
+      throw new Error('RPO-02 integrity rules are incomplete');
+    }
+
+    if (
+      recoveryPointEvidence.freshnessCalculation.formula !== 'evidenceCapturedAt - recoveryPointTimestamp' ||
+      recoveryPointEvidence.freshnessCalculation.compliantWhenSeconds !== 'less than or equal to 900' ||
+      recoveryPointEvidence.freshnessCalculation.breachWhenSeconds !== 'greater than 900' ||
+      recoveryPointEvidence.freshnessCalculation.negativeAge !== 'INVALID' ||
+      recoveryPointEvidence.freshnessCalculation.unknownAge !== 'NOT_DEMONSTRATED'
+    ) {
+      throw new Error('RPO-02 freshness calculation rules are incomplete');
+    }
+
+    if (
+      recoveryPointEvidence.continuityRequirements.operationalMechanismRequired !== true ||
+      recoveryPointEvidence.continuityRequirements.providerNeutral !== true ||
+      !String(recoveryPointEvidence.continuityRequirements.baseBackup).includes('does not by itself prove a 15-minute RPO') ||
+      !String(recoveryPointEvidence.continuityRequirements.walPitr).includes('Continuous WAL/PITR evidence is required')
+    ) {
+      throw new Error('RPO-02 continuity requirements are incomplete');
+    }
+
+    for (const decisionState of ['COMPLIANT', 'BREACH', 'NOT_DEMONSTRATED', 'INVALID']) {
+      if (!recoveryPointEvidence.decisionStates?.[decisionState]) {
+        throw new Error(`Missing RPO-02 decision state: ${decisionState}`);
+      }
+    }
+
+    if (
+      recoveryPointEvidence.currentEvidenceState.evidenceAvailable !== false ||
+      recoveryPointEvidence.currentEvidenceState.rpoComplianceState !== 'NOT_DEMONSTRATED' ||
+      recoveryPointEvidence.currentEvidenceState.rpoAchievementClaimed !== false
+    ) {
+      throw new Error('RPO-02 current evidence state falsely claims RPO compliance');
+    }
+
+    for (const handlingRule of [
+      'record the measured recovery-point age',
+      'record the affected recovery mechanism',
+      'raise an operational recovery-objective alert or incident according to Step 65',
+      'preserve timestamped evidence',
+      'do not mark the RPO compliant until a valid recovery point is demonstrated',
+    ]) {
+      if (!recoveryPointEvidence.breachHandling.includes(handlingRule)) {
+        throw new Error(`Missing RPO-02 breach handling rule: ${handlingRule}`);
+      }
+    }
+
+    if (!String(recoveryPointEvidence.evidenceSeparation).includes('Policy defines the target')) {
+      throw new Error('RPO-02 evidence separation rule is missing');
+    }
     for (const lifecycleStep of ['detection', 'triage', 'escalation', 'containment', 'rollback', 'recovery', 'verification', 'closure', 'post-incident review']) {
       if (!contract.incidentIntegration.lifecycle.includes(lifecycleStep)) throw new Error(`Missing incident integration step: ${lifecycleStep}`);
     }
