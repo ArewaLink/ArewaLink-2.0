@@ -36,7 +36,7 @@ export function testStep68BackupRestoreContinuity(): { name: string; passed: boo
     for (const evidence of ['environment', 'release artifact identity', 'backup identity', 'timestamp', 'result', 'validation output', 'decision', 'sign-off record']) {
       if (!contract.evidenceRequirements.includes(evidence)) throw new Error(`Missing evidence requirement: ${evidence}`);
     }
-    if (contract.rpoRtoPolicy.rpoTarget !== 'target to be defined and approved' || contract.rpoRtoPolicy.rtoTarget !== 'target to be defined and approved' || contract.rpoRtoPolicy.achievementClaimed !== false) throw new Error('RPO/RTO policy makes an unsupported claim');
+    if (contract.rpoRtoPolicy.rpoTarget !== 'less than or equal to 15 minutes' || contract.rpoRtoPolicy.rtoTarget !== 'less than or equal to 60 minutes' || contract.rpoRtoPolicy.rpoAchievementClaimed !== false || contract.rpoRtoPolicy.rtoAchievementClaimed !== true || contract.rpoRtoPolicy.achievementClaimed !== false) throw new Error('RPO/RTO policy does not match the approved targets or evidence state');
     for (const lifecycleStep of ['detection', 'triage', 'escalation', 'containment', 'rollback', 'recovery', 'verification', 'closure', 'post-incident review']) {
       if (!contract.incidentIntegration.lifecycle.includes(lifecycleStep)) throw new Error(`Missing incident integration step: ${lifecycleStep}`);
     }
@@ -45,7 +45,7 @@ export function testStep68BackupRestoreContinuity(): { name: string; passed: boo
     }
     if (contract.currentVerificationState !== 'CONTRACT_DEFINED' || contract.restoreWorkflow.actualExecutionClaimed || contract.restoreVerification.resultClaimed || contract.databaseRecovery.productionRestoreExecuted || contract.redisRecoveryBoundary.recoveryResultClaimed || contract.applicationRecovery.executionClaimed) throw new Error('Contract falsely claims completed recovery');
 
-    for (const phrase of ['Step 68', 'backup protection', 'backup integrity', 'restore preparation', 'database recovery', 'Redis recovery boundaries', 'application recovery', 'migration compatibility', 'business continuity', 'recovery validation', 'incident escalation', 'recovery evidence', 'operational sign-off', 'recovery policy', 'recovery procedure', 'recovery evidence', 'actual recovery execution', 'RPO', 'RTO', 'target to be defined', 'measurement required', 'evidence required', 'does not constitute proof that a production recovery drill has already been executed']) {
+    for (const phrase of ['Step 68', 'backup protection', 'backup integrity', 'restore preparation', 'database recovery', 'Redis recovery boundaries', 'application recovery', 'migration compatibility', 'business continuity', 'recovery validation', 'incident escalation', 'recovery evidence', 'operational sign-off', 'recovery policy', 'recovery procedure', 'recovery evidence', 'actual recovery execution', 'RPO', 'RTO', 'less than or equal to 15 minutes', 'less than or equal to 60 minutes', 'current RPO state: not demonstrated', 'current RTO state: demonstrated', 'RPO remains outstanding', 'WAL/PITR', 'RPO measurement: required', 'RTO measurement: required', 'RPO evidence: required', 'RTO evidence: required', 'do not by themselves constitute proof of production RPO compliance']) {
       if (!docs.toLowerCase().includes(phrase.toLowerCase())) throw new Error(`Missing documentation concept: ${phrase}`);
     }
     for (const phrase of ['3000', '4000', '/api/v1', '/api/v1/health', 'arewalink_v2_db', 'Redis 7', 'development/local', 'staging', 'production']) {

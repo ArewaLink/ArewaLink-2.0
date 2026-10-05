@@ -169,14 +169,20 @@ Each role records a decision, evidence reference, open blockers, and approval re
 
 ## 20. RPO/RTO Policy
 
-The repository does not establish numeric Recovery Point Objective or Recovery Time Objective guarantees. Therefore:
+The approved Step 68 recovery objectives for authoritative PostgreSQL application state are:
 
-- RPO target: to be defined and approved for each applicable data class and environment
-- RTO target: to be defined and approved for each applicable service and environment
-- measurement: required during an authorized recovery drill
-- evidence: required before any RPO/RTO achievement claim
-- current state: no RPO or RTO achievement is claimed
+- RPO target: less than or equal to 15 minutes
+- RTO target: less than or equal to 60 minutes
+- RPO measurement: required from an operationally verified recovery-point mechanism and timestamped backup/WAL evidence
+- RTO measurement: required during an authorized isolated recovery drill using timestamped restore and service-recovery evidence
+- RPO evidence: required before claiming the approved RPO target has been achieved
+- RTO evidence: required before claiming the approved RTO target has been achieved
+- current RPO state: not demonstrated
+- current RTO state: demonstrated by the controlled isolated Step 68 recovery drill
+- overall recovery-objective achievement: not claimed
 
-The RPO target to be defined and the RTO target to be defined require approval. Measurement required during an authorized recovery drill; evidence required before any achievement claim.
+The measured Step 68 isolated recovery drill demonstrated the approved RTO target. The measured restore and service-recovery path completed within the approved 60-minute objective. This evidence does not establish the production RPO objective.
 
-Policy targets, recovery procedures, recovery evidence, and actual recovery execution remain separate records. This Step 68 contract does not constitute proof that a production recovery drill has already been executed.
+RPO remains outstanding because production backup freshness and continuous WAL/PITR evidence have not yet been established. The current live PostgreSQL environment has no WAL archiving configured, so the approved 15-minute RPO cannot presently be claimed.
+
+Policy targets, recovery procedures, recovery evidence, and actual recovery execution remain separate records. The approved objectives do not by themselves constitute proof of production RPO compliance or a production recovery drill.

@@ -89,10 +89,16 @@
   "validationCheckpoints": ["backup identity and integrity", "environment isolation", "database schema compatibility", "migration compatibility", "Redis boundary behavior", "application startup", "health endpoint", "liveness", "readiness", "dependency health", "API availability", "database connectivity", "Redis connectivity", "authentication", "authorization", "critical workflows", "data integrity", "security", "privacy", "rollback and fallback", "evidence completeness"],
   "evidenceRequirements": ["environment", "release artifact identity", "backup identity", "operator role", "action", "timestamp", "result", "dependency status", "validation output", "decision", "follow-up action", "integrity evidence", "restore evidence", "migration checks", "health checks", "sign-off record"],
   "rpoRtoPolicy": {
-    "rpoTarget": "target to be defined and approved",
-    "rtoTarget": "target to be defined and approved",
-    "measurement": "required during an authorized recovery drill",
-    "evidence": "required before any RPO or RTO achievement claim",
+    "rpoTarget": "less than or equal to 15 minutes",
+    "rtoTarget": "less than or equal to 60 minutes",
+    "targetBasis": "Approved Step 68 recovery objectives for authoritative PostgreSQL application state.",
+    "rpoMeasurement": "Required from an operationally verified recovery-point mechanism and timestamped backup/WAL evidence.",
+    "rtoMeasurement": "Required during an authorized isolated recovery drill using timestamped restore and service-recovery evidence.",
+    "rpoEvidenceRequired": true,
+    "rtoEvidenceRequired": true,
+    "rpoAchievementClaimed": false,
+    "rtoAchievementClaimed": true,
+    "currentAssessment": "RTO target demonstrated by controlled isolated drill; RPO target not yet demonstrated because production backup freshness and continuous WAL/PITR evidence are not established.",
     "achievementClaimed": false
   },
   "incidentIntegration": {
